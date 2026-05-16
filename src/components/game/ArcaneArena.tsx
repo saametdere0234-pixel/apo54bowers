@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Lobby } from './Lobby';
 import { ArenaCanvas } from './ArenaCanvas';
 import { HUD } from './HUD';
@@ -13,14 +13,12 @@ import {
   RoomData
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
-import { useFirestore, useCollection, useAuth } from '@/firebase';
+import { useFirestore, useAuth, useUser } from '@/firebase';
 import { 
   collection, 
   doc, 
-  setDoc, 
   updateDoc, 
   deleteDoc, 
-  query, 
   onSnapshot,
   increment,
   runTransaction
@@ -32,6 +30,7 @@ import { FirestorePermissionError } from '@/firebase/errors';
 export const ArcaneArena: React.FC = () => {
   const db = useFirestore();
   const auth = useAuth();
+  const { user } = useUser();
   const [gameState, setGameState] = useState<'setup' | 'playing'>('setup');
   const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
   const [localPlayer, setLocalPlayer] = useState<PlayerState | null>(null);
@@ -44,13 +43,19 @@ export const ArcaneArena: React.FC = () => {
   const lastHpRef = useRef<number>(PLAYER_MAX_HP);
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Authenticate anonymously
+  // Authenticate anonymously if not already signed in
   useEffect(() => {
-    signInAnonymously(auth).catch(console.error);
-  }, [auth]);
+    if (!user) {
+      signInAnonymously(auth).catch((err) => {
+        console.error("Auth failed:", err);
+      });
+    }
+  }, [auth, user]);
 
   const handleJoinGame = async (room: RoomData, nickname: string, color: string) => {
-    const playerId = auth.currentUser?.uid || Math.random().toString(36).substr(2, 9);
+    if (!user) return;
+
+    const playerId = user.uid;
     const initialPlayer: PlayerState = {
       id: playerId,
       nickname,
@@ -64,32 +69,35 @@ export const ArcaneArena: React.FC = () => {
       color
     };
 
-    setCurrentRoomId(room.id);
-    setLocalPlayer(initialPlayer);
-    lastHpRef.current = initialPlayer.hp;
-
-    // Register player in the room subcollection and increment count transactionally
     const playerRef = doc(db, 'rooms', room.id, 'players', playerId);
     const roomRef = doc(db, 'rooms', room.id);
 
     try {
       await runTransaction(db, async (transaction) => {
         const roomSnap = await transaction.get(roomRef);
-        if (!roomSnap.exists()) throw new Error("Room does not exist!");
+        if (!roomSnap.exists()) throw new Error("Arena no longer exists!");
         
+        const currentCount = roomSnap.data().playerCount || 0;
+        if (currentCount >= roomSnap.data().maxPlayers) throw new Error("Arena is full!");
+
         transaction.set(playerRef, initialPlayer);
-        // Only increment if room wasn't just created (Lobby handles starting with 1)
-        if (room.playerCount > 0) {
-          transaction.update(roomRef, { playerCount: increment(1) });
-        }
+        transaction.update(roomRef, { playerCount: increment(1) });
       });
+
+      setCurrentRoomId(room.id);
+      setLocalPlayer(initialPlayer);
+      lastHpRef.current = initialPlayer.hp;
       setGameState('playing');
-    } catch (e) {
-      console.error("Join transaction failed", e);
+    } catch (e: any) {
+      errorEmitter.emit('permission-error', new FirestorePermissionError({
+        path: playerRef.path,
+        operation: 'write',
+        requestResourceData: initialPlayer
+      }));
     }
   };
 
-  // Sync Remote Players
+  // Sync Remote Players and Local Damage
   useEffect(() => {
     if (!currentRoomId || !localPlayer) return;
 
@@ -101,39 +109,35 @@ export const ArcaneArena: React.FC = () => {
         if (data.id !== localPlayer.id) {
           others.push(data);
         } else {
-          // Sync remote HP changes back to local state
-          if (data.hp !== localPlayer.hp) {
-            setLocalPlayer(prev => {
-               if (!prev) return null;
-               if (data.hp < prev.hp) {
-                 setShowDamageFlash(true);
-                 setTimeout(() => setShowDamageFlash(false), 200);
-               }
-               return { ...prev, hp: data.hp };
-            });
+          // Sync HP changes (taking damage from others)
+          if (data.hp !== lastHpRef.current) {
+            if (data.hp < lastHpRef.current) {
+              setShowDamageFlash(true);
+              setTimeout(() => setShowDamageFlash(false), 200);
+            }
+            lastHpRef.current = data.hp;
+            setLocalPlayer(prev => prev ? { ...prev, hp: data.hp } : null);
           }
         }
       });
       setRemotePlayers(others);
     }, (err) => {
-      const permissionError = new FirestorePermissionError({
+      errorEmitter.emit('permission-error', new FirestorePermissionError({
         path: playersRef.path,
         operation: 'list',
-      });
-      errorEmitter.emit('permission-error', permissionError);
+      }));
     });
 
-    const cleanup = async () => {
+    const cleanup = () => {
+      if (!currentRoomId || !localPlayer) return;
       const playerRef = doc(db, 'rooms', currentRoomId, 'players', localPlayer.id);
       const roomRef = doc(db, 'rooms', currentRoomId);
       
-      // Attempt cleanup
       deleteDoc(playerRef).catch(() => {});
       updateDoc(roomRef, { playerCount: increment(-1) }).catch(() => {});
     };
 
     window.addEventListener('beforeunload', cleanup);
-
     return () => {
       unsubscribe();
       window.removeEventListener('beforeunload', cleanup);
@@ -152,14 +156,7 @@ export const ArcaneArena: React.FC = () => {
         setReloadStartTime(0);
       }
 
-      // Detect damage for full screen flash
-      if (newState.hp < lastHpRef.current) {
-        setShowDamageFlash(true);
-        setTimeout(() => setShowDamageFlash(false), 200);
-      }
-      lastHpRef.current = newState.hp;
-
-      // Throttle Firestore updates for performance
+      // Throttle Firestore updates
       if (!updateTimeoutRef.current) {
         updateTimeoutRef.current = setTimeout(() => {
           if (currentRoomId) {
@@ -172,17 +169,16 @@ export const ArcaneArena: React.FC = () => {
               ammo: newState.ammo,
               isReloading: newState.isReloading,
               lastUpdated: Date.now()
-            }).catch(async () => {
-              const permissionError = new FirestorePermissionError({
+            }).catch(() => {
+              errorEmitter.emit('permission-error', new FirestorePermissionError({
                 path: playerRef.path,
                 operation: 'update',
                 requestResourceData: update
-              });
-              errorEmitter.emit('permission-error', permissionError);
+              }));
             });
           }
           updateTimeoutRef.current = null;
-        }, 50); // 20fps sync
+        }, 50);
       }
 
       return newState;
@@ -194,12 +190,11 @@ export const ArcaneArena: React.FC = () => {
     
     const enemyRef = doc(db, 'rooms', currentRoomId, 'players', enemyId);
     updateDoc(enemyRef, { hp: increment(-damage) })
-      .catch(async () => {
-        const permissionError = new FirestorePermissionError({
+      .catch(() => {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
           path: enemyRef.path,
           operation: 'update',
-        });
-        errorEmitter.emit('permission-error', permissionError);
+        }));
       });
 
     setShowHitFlash(true);
@@ -208,17 +203,11 @@ export const ArcaneArena: React.FC = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        setShowScoreboard(true);
-      }
+      if (e.key === 'Tab') { e.preventDefault(); setShowScoreboard(true); }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') {
-        setShowScoreboard(false);
-      }
+      if (e.key === 'Tab') setShowScoreboard(false);
     };
-
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     return () => {
@@ -237,13 +226,11 @@ export const ArcaneArena: React.FC = () => {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-background">
-      {/* Hit Flash Vignette (when damaging others) */}
       <div className={cn(
         "fixed inset-0 pointer-events-none z-50 transition-opacity duration-150 shadow-[inset_0_0_100px_rgba(239,68,68,0.5)]",
         showHitFlash ? "opacity-100" : "opacity-0"
       )} />
 
-      {/* Damage Flash Full Overlay (when taking damage) */}
       <div className={cn(
         "fixed inset-0 pointer-events-none z-[60] transition-opacity duration-200 bg-destructive/20",
         showDamageFlash ? "opacity-100" : "opacity-0"

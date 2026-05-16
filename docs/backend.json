@@ -9,9 +9,10 @@
         "name": { "type": "string" },
         "maxPlayers": { "type": "number" },
         "status": { "type": "string", "enum": ["waiting", "playing"] },
-        "createdAt": { "type": "number" }
+        "createdAt": { "type": "number" },
+        "playerCount": { "type": "number" }
       },
-      "required": ["name", "maxPlayers", "status"]
+      "required": ["name", "maxPlayers", "status", "playerCount"]
     },
     "Player": {
       "title": "Player",

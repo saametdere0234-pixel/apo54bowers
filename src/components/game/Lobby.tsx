@@ -10,12 +10,10 @@ import { cn } from '@/lib/utils';
 import { useFirestore, useCollection } from '@/firebase';
 import { 
   collection, 
-  addDoc, 
   query, 
   orderBy,
   doc,
   setDoc,
-  serverTimestamp
 } from 'firebase/firestore';
 import { RoomData } from '@/lib/game-types';
 import { errorEmitter } from '@/firebase/error-emitter';
@@ -49,34 +47,30 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   const { data: rooms, loading: isLoadingRooms } = useCollection<RoomData>(roomsQuery);
 
   const handleNext = () => {
-    if (nickname.trim()) {
-      setStep('rooms');
-    }
+    if (nickname.trim()) setStep('rooms');
   };
 
   const handleCreateRoom = async () => {
     setIsCreating(true);
-    const roomName = `${nickname}'s Arena`;
     const roomRef = doc(collection(db, 'rooms'));
     const roomData = {
-      name: roomName,
+      name: `${nickname}'s Arena`,
       maxPlayers: 4,
       status: 'waiting',
       createdAt: Date.now(),
-      playerCount: 1 // Starting with the creator
+      playerCount: 0 // Will be incremented by ArcaneArena join logic
     };
 
     setDoc(roomRef, roomData)
       .then(() => {
         onJoin({ ...roomData, id: roomRef.id }, nickname, selectedColor);
       })
-      .catch(async (err) => {
-        const permissionError = new FirestorePermissionError({
+      .catch((err) => {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({
           path: roomRef.path,
           operation: 'create',
           requestResourceData: roomData,
-        });
-        errorEmitter.emit('permission-error', permissionError);
+        }));
         setIsCreating(false);
       });
   };
@@ -135,9 +129,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                       )}
                       style={{ backgroundColor: color.hex }}
                     >
-                      {selectedColor === color.hex && (
-                        <Check className="w-4 h-4 text-white" />
-                      )}
+                      {selectedColor === color.hex && <Check className="w-4 h-4 text-white" />}
                     </button>
                   ))}
                 </div>
@@ -177,7 +169,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                       <div className="text-left">
                         <div className="text-sm font-black uppercase text-black">{room.name}</div>
                         <div className="text-[9px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                          <Users className="w-3 h-3" /> {room.playerCount} / {room.maxPlayers} WARRIORS
+                          <Users className="w-3 h-3" /> {room.playerCount || 0} / {room.maxPlayers} WARRIORS
                         </div>
                       </div>
                       <div className="bg-primary px-3 py-1 rounded-full text-[10px] font-black cartoon-border group-hover:bg-primary-foreground group-hover:text-primary transition-colors">
@@ -217,13 +209,8 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
           background-image: radial-gradient(#B3E5FC 2px, transparent 2px);
           background-size: 30px 30px;
         }
-        .custom-scrollbar::-webkit-scrollbar {
-          width: 4px;
-        }
-        .custom-scrollbar::-webkit-scrollbar-thumb {
-          background: #000;
-          border-radius: 4px;
-        }
+        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #000; border-radius: 4px; }
       `}</style>
     </div>
   );
