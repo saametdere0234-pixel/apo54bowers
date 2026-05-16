@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -8,12 +9,26 @@ import {
   PlayerState, 
   PLAYER_MAX_HP, 
   PLAYER_MAX_AMMO,
-  RELOAD_TIME_MS
+  RELOAD_TIME_MS,
+  RoomData
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
+import { db } from '@/lib/firebase';
+import { 
+  collection, 
+  doc, 
+  onSnapshot, 
+  setDoc, 
+  updateDoc, 
+  deleteDoc, 
+  query, 
+  where,
+  serverTimestamp
+} from 'firebase/firestore';
 
 export const ArcaneArena: React.FC = () => {
-  const [gameStarted, setGameStarted] = useState(false);
+  const [gameState, setGameState] = useState<'setup' | 'playing'>('setup');
+  const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
   const [localPlayer, setLocalPlayer] = useState<PlayerState | null>(null);
   const [remotePlayers, setRemotePlayers] = useState<PlayerState[]>([]);
   const [reloadStartTime, setReloadStartTime] = useState(0);
@@ -22,14 +37,15 @@ export const ArcaneArena: React.FC = () => {
   const [showDamageFlash, setShowDamageFlash] = useState(false);
   
   const lastHpRef = useRef<number>(PLAYER_MAX_HP);
+  const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  const handleJoin = (nickname: string, color: string) => {
-    const id = Math.random().toString(36).substr(2, 9);
-    const initialPlayer = {
-      id,
+  const handleJoinGame = (room: RoomData, nickname: string, color: string) => {
+    const playerId = Math.random().toString(36).substr(2, 9);
+    const initialPlayer: PlayerState = {
+      id: playerId,
       nickname,
-      x: 0,
-      y: 0,
+      x: (Math.random() - 0.5) * 200,
+      y: (Math.random() - 0.5) * 200,
       hp: PLAYER_MAX_HP,
       ammo: PLAYER_MAX_AMMO,
       isReloading: false,
@@ -37,38 +53,52 @@ export const ArcaneArena: React.FC = () => {
       angle: 0,
       color
     };
+
+    setCurrentRoomId(room.id);
     setLocalPlayer(initialPlayer);
     lastHpRef.current = initialPlayer.hp;
 
-    setRemotePlayers([
-      {
-        id: 'dummy1',
-        nickname: 'ShadowBane',
-        x: 0,
-        y: 0,
-        hp: PLAYER_MAX_HP,
-        ammo: PLAYER_MAX_AMMO,
-        isReloading: false,
-        lastUpdated: Date.now(),
-        angle: 0,
-        color: '#FF0000'
-      },
-      {
-        id: 'dummy2',
-        nickname: 'VoidReaper',
-        x: 0,
-        y: 0,
-        hp: PLAYER_MAX_HP,
-        ammo: PLAYER_MAX_AMMO,
-        isReloading: false,
-        lastUpdated: Date.now(),
-        angle: 0,
-        color: '#9C27B0'
-      }
-    ]);
+    // Register player in the room subcollection
+    const playerRef = doc(db, 'rooms', room.id, 'players', playerId);
+    setDoc(playerRef, initialPlayer);
 
-    setGameStarted(true);
+    setGameState('playing');
   };
+
+  // Sync Remote Players
+  useEffect(() => {
+    if (!currentRoomId || !localPlayer) return;
+
+    const playersRef = collection(db, 'rooms', currentRoomId, 'players');
+    const unsubscribe = onSnapshot(playersRef, (snapshot) => {
+      const others: PlayerState[] = [];
+      snapshot.forEach((doc) => {
+        const data = doc.data() as PlayerState;
+        if (data.id !== localPlayer.id) {
+          others.push(data);
+        } else {
+          // Sync remote HP changes back to local state
+          if (data.hp !== localPlayer.hp) {
+            setLocalPlayer(prev => prev ? { ...prev, hp: data.hp } : null);
+          }
+        }
+      });
+      setRemotePlayers(others);
+    });
+
+    // Cleanup on disconnect
+    const handleBeforeUnload = () => {
+      const playerRef = doc(db, 'rooms', currentRoomId, 'players', localPlayer.id);
+      deleteDoc(playerRef);
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      handleBeforeUnload();
+    };
+  }, [currentRoomId, localPlayer?.id]);
 
   const updateLocalPlayer = useCallback((update: Partial<PlayerState>) => {
     setLocalPlayer(prev => {
@@ -88,23 +118,44 @@ export const ArcaneArena: React.FC = () => {
       }
       lastHpRef.current = newState.hp;
 
+      // Throttle Firestore updates for performance
+      if (!updateTimeoutRef.current) {
+        updateTimeoutRef.current = setTimeout(() => {
+          if (currentRoomId) {
+            const playerRef = doc(db, 'rooms', currentRoomId, 'players', prev.id);
+            updateDoc(playerRef, { 
+              x: newState.x, 
+              y: newState.y, 
+              angle: newState.angle,
+              hp: newState.hp,
+              ammo: newState.ammo,
+              isReloading: newState.isReloading,
+              lastUpdated: Date.now()
+            });
+          }
+          updateTimeoutRef.current = null;
+        }, 50); // 20fps sync
+      }
+
       return newState;
     });
-  }, []);
+  }, [currentRoomId]);
 
   const handleEnemyHit = useCallback((enemyId: string, damage: number) => {
-    setRemotePlayers(prev => prev.map(rp => {
-      if (rp.id === enemyId) {
-        const newHp = Math.max(0, rp.hp - damage);
-        return { ...rp, hp: newHp };
-      }
-      return rp;
-    }));
+    if (!currentRoomId) return;
+    
+    // Update HP in Firestore for the enemy
+    const enemyRef = doc(db, 'rooms', currentRoomId, 'players', enemyId);
+    const target = remotePlayers.find(p => p.id === enemyId);
+    if (target) {
+      const newHp = Math.max(0, target.hp - damage);
+      updateDoc(enemyRef, { hp: newHp });
+    }
 
     // Trigger hit flash (edges)
     setShowHitFlash(true);
     setTimeout(() => setShowHitFlash(false), 150);
-  }, []);
+  }, [currentRoomId, remotePlayers]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -127,38 +178,8 @@ export const ArcaneArena: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    if (!gameStarted) return;
-    
-    const mockInterval = setInterval(() => {
-      setRemotePlayers(prev => prev.map(rp => {
-        if (rp.hp <= 0) return rp;
-        
-        if (rp.id === 'dummy1') {
-          return {
-            ...rp,
-            x: 150 * Math.sin(Date.now() / 1500),
-            y: 150 * Math.cos(Date.now() / 1500),
-            angle: Math.sin(Date.now() / 2000) * Math.PI,
-            lastUpdated: Date.now()
-          };
-        } else {
-          return {
-            ...rp,
-            x: -120 * Math.cos(Date.now() / 1800),
-            y: 80 * Math.sin(Date.now() / 1200),
-            angle: Math.PI / 4,
-            lastUpdated: Date.now()
-          };
-        }
-      }));
-    }, 100);
-
-    return () => clearInterval(mockInterval);
-  }, [gameStarted]);
-
-  if (!gameStarted || !localPlayer) {
-    return <Lobby onJoin={handleJoin} />;
+  if (gameState === 'setup' || !localPlayer) {
+    return <Lobby onJoin={handleJoinGame} />;
   }
 
   const reloadProgress = localPlayer.isReloading 

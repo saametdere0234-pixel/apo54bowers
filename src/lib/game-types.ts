@@ -1,3 +1,4 @@
+
 export interface PlayerState {
   id: string;
   nickname: string;
@@ -9,6 +10,14 @@ export interface PlayerState {
   lastUpdated: number;
   angle: number; // View angle in radians
   color?: string; // Hex color for the player
+}
+
+export interface RoomData {
+  id: string;
+  name: string;
+  maxPlayers: number;
+  status: 'waiting' | 'playing';
+  playerCount: number;
 }
 
 export interface Projectile {

@@ -1,0 +1,47 @@
+
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "A game room where players can join and battle.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "maxPlayers": { "type": "number" },
+        "status": { "type": "string", "enum": ["waiting", "playing"] },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["name", "maxPlayers", "status"]
+    },
+    "Player": {
+      "title": "Player",
+      "description": "Real-time state of a player in the arena.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "nickname": { "type": "string" },
+        "color": { "type": "string" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "hp": { "type": "number" },
+        "ammo": { "type": "number" },
+        "isReloading": { "type": "boolean" },
+        "angle": { "type": "number" },
+        "lastUpdated": { "type": "number" }
+      }
+    }
+  },
+  "auth": {
+    "providers": ["anonymous"]
+  },
+  "firestore": {
+    "/rooms/{roomId}": {
+      "schema": "Room",
+      "description": "Collection of active game rooms."
+    },
+    "/rooms/{roomId}/players/{playerId}": {
+      "schema": "Player",
+      "description": "Subcollection for player states within a specific room."
+    }
+  }
+}
