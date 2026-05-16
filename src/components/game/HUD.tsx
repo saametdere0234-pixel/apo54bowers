@@ -23,12 +23,6 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
         <div className="hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow">
           <div className="flex items-center justify-between">
             <span className="text-2xl font-black tracking-tight text-primary-foreground uppercase">{player.nickname}</span>
-            {player.isReloading && (
-              <div className="bg-secondary text-secondary-foreground px-3 py-1 rounded-full flex items-center gap-2 animate-bounce-slow border-2 border-black">
-                <Loader2 className="w-4 h-4 animate-spin" />
-                <span className="text-[10px] font-bold uppercase tracking-widest">RELOADING</span>
-              </div>
-            )}
           </div>
           
           <div className="space-y-1">
@@ -48,7 +42,15 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
         {/* Ammo & Reload */}
         <div className="hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow">
           <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider mb-2">
-            <span className="flex items-center gap-1"><Zap className="w-4 h-4 fill-primary text-primary" /> AMMO</span>
+            <span className="flex items-center gap-1">
+              <Zap className="w-4 h-4 fill-primary text-primary" /> 
+              {player.isReloading ? (
+                <span className="text-secondary flex items-center gap-2 animate-pulse">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  RELOADING
+                </span>
+              ) : "AMMO"}
+            </span>
             <span>{player.ammo} / {PLAYER_MAX_AMMO}</span>
           </div>
           
@@ -78,13 +80,7 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
 
       {/* Scoreboard */}
       {showScoreboard && (
-        <div className="absolute top-1/2 right-12 -translate-y-1/2 w-80 hud-bubble p-6 pointer-events-auto cartoon-shadow animate-in zoom-in-95 duration-200">
-          <div className="flex items-center gap-3 mb-6 border-b-4 border-black pb-4">
-            <div className="bg-primary p-2 rounded-lg border-2 border-black">
-              <Users className="text-black w-6 h-6" />
-            </div>
-            <h2 className="text-xl font-black tracking-tighter italic uppercase">PLAYER LIST</h2>
-          </div>
+        <div className="absolute top-1/2 right-12 -translate-y-1/2 w-80 hud-bubble p-6 pointer-events-auto cartoon-shadow animate-in slide-in-from-right duration-300">
           <div className="space-y-6">
             {allPlayers.map((p) => {
               const isDead = p.hp <= 0;
@@ -94,7 +90,7 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
                     <span className={cn(
                       "text-sm font-black uppercase tracking-wide",
                       p.id === player.id ? 'text-secondary' : 'text-foreground',
-                      isDead && "line-through opacity-40"
+                      isDead && "line-through opacity-40 decoration-4 decoration-destructive"
                     )}>
                       {p.nickname} {p.id === player.id && "⭐"}
                     </span>
@@ -114,9 +110,6 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
                 </div>
               );
             })}
-          </div>
-          <div className="mt-8 text-[10px] text-muted-foreground uppercase font-black tracking-widest text-center">
-            HOLD TAB TO VIEW
           </div>
         </div>
       )}
