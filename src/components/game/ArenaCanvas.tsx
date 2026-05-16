@@ -5,6 +5,7 @@ import {
   PlayerState, 
   Projectile, 
   ARENA_RADIUS_PX, 
+  INNER_CIRCLE_RADIUS_PX,
   DASH_RADIUS_PX, 
   PLAYER_MAX_HP, 
   PLAYER_MAX_AMMO,
@@ -12,19 +13,22 @@ import {
   PROJECTILE_SPEED,
   PROJECTILE_MAX_RANGE_PX,
   DASH_SPEED,
-  RELOAD_TIME_MS
+  RELOAD_TIME_MS,
+  PLAYER_COLLISION_RADIUS
 } from '@/lib/game-types';
 
 interface ArenaCanvasProps {
   localPlayer: PlayerState;
   remotePlayers: PlayerState[];
   onPlayerUpdate: (update: Partial<PlayerState>) => void;
+  onEnemyHit: (id: string, damage: number) => void;
 }
 
 export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({ 
   localPlayer, 
   remotePlayers, 
-  onPlayerUpdate 
+  onPlayerUpdate,
+  onEnemyHit
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -63,20 +67,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     aimAngleRef.current = aimAngle;
   }, [aimAngle]);
 
-  const worldToScreen = useCallback((worldX: number, worldY: number) => {
-    if (!containerRef.current) return { x: 0, y: 0 };
-    const rect = containerRef.current.getBoundingClientRect();
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-    
-    return {
-      x: worldX - playerRef.current.x + centerX,
-      y: worldY - playerRef.current.y + centerY
-    };
-  }, []);
-
   const screenToWorld = useCallback((screenX: number, screenY: number) => {
-    if (!containerRef.current) return { x: 0, y: 0 };
+    if (!containerRef.current || !canvasRef.current) return { x: 0, y: 0 };
     const rect = containerRef.current.getBoundingClientRect();
     const centerX = rect.width / 2;
     const centerY = rect.height / 2;
@@ -228,6 +220,22 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           return { ...p, active: false };
         }
 
+        // Hit Detection
+        let isHit = false;
+        remotePlayersRef.current.forEach(rp => {
+          if (isHit || rp.hp <= 0) return;
+          const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
+          if (distToEnemy < PLAYER_COLLISION_RADIUS) {
+            isHit = true;
+            // Double damage check: is the enemy inside the inner circle?
+            const enemyDistFromCenter = Math.sqrt(rp.x * rp.x + rp.y * rp.y);
+            const damage = enemyDistFromCenter <= INNER_CIRCLE_RADIUS_PX ? 2 : 1;
+            onEnemyHit(rp.id, damage);
+          }
+        });
+
+        if (isHit) return { ...p, active: false };
+
         return { ...p, x: nextX, y: nextY, distanceTraveled: newDist };
       }).filter(p => p.active);
 
@@ -288,6 +296,21 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.stroke();
       }
 
+      // Inner Circle (Double Damage Zone)
+      ctx.beginPath();
+      ctx.arc(0, 0, INNER_CIRCLE_RADIUS_PX, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(251, 161, 255, 0.3)';
+      ctx.setLineDash([10, 10]);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      
+      // Label for inner circle
+      ctx.font = '10px Space Grotesk';
+      ctx.fillStyle = 'rgba(251, 161, 255, 0.4)';
+      ctx.textAlign = 'center';
+      ctx.fillText("CRITICAL RESONANCE ZONE (2X DAMAGE)", 0, -INNER_CIRCLE_RADIUS_PX - 10);
+
       // Arena Boundary
       ctx.beginPath();
       ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
@@ -341,7 +364,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       });
 
       remotes.forEach(p => {
-        drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp);
+        if (p.hp > 0) {
+          drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp);
+        }
       });
 
       drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp);
@@ -404,12 +429,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.fillStyle = 'rgba(0,0,0,0.7)';
       ctx.fillRect(x - hpBarW / 2, y - radius - 20, hpBarW, hpBarH);
       
-      const hpRatio = hp / PLAYER_MAX_HP;
+      const hpRatio = Math.max(0, hp / PLAYER_MAX_HP);
       ctx.fillStyle = isLocal ? '#FBA1FF' : '#ff3333';
       ctx.fillRect(x - hpBarW / 2, y - radius - 20, hpBarW * hpRatio, hpBarH);
       
       // Name
-      ctx.font = 'black 10px Space Grotesk';
+      ctx.font = 'bold 10px Space Grotesk';
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
       ctx.fillText(name.toUpperCase(), x, y - radius - 28);
@@ -417,7 +442,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     animationFrameId = requestAnimationFrame(update);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [reloadStartTime, onPlayerUpdate]);
+  }, [reloadStartTime, onPlayerUpdate, onEnemyHit]);
 
   return (
     <div 

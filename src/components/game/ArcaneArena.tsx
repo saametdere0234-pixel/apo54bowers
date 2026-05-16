@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Lobby } from './Lobby';
 import { ArenaCanvas } from './ArenaCanvas';
 import { HUD } from './HUD';
@@ -31,6 +31,33 @@ export const ArcaneArena: React.FC = () => {
       lastUpdated: Date.now(),
       angle: 0
     });
+
+    // Initialize mock remote players with persistent HP
+    setRemotePlayers([
+      {
+        id: 'dummy1',
+        nickname: 'ShadowBane',
+        x: 0,
+        y: 0,
+        hp: PLAYER_MAX_HP,
+        ammo: PLAYER_MAX_AMMO,
+        isReloading: false,
+        lastUpdated: Date.now(),
+        angle: 0
+      },
+      {
+        id: 'dummy2',
+        nickname: 'VoidReaper',
+        x: 0,
+        y: 0,
+        hp: PLAYER_MAX_HP,
+        ammo: PLAYER_MAX_AMMO,
+        isReloading: false,
+        lastUpdated: Date.now(),
+        angle: 0
+      }
+    ]);
+
     setGameStarted(true);
   };
 
@@ -47,6 +74,16 @@ export const ArcaneArena: React.FC = () => {
 
       return newState;
     });
+  }, []);
+
+  const handleEnemyHit = useCallback((enemyId: string, damage: number) => {
+    setRemotePlayers(prev => prev.map(rp => {
+      if (rp.id === enemyId) {
+        const newHp = Math.max(0, rp.hp - damage);
+        return { ...rp, hp: newHp };
+      }
+      return rp;
+    }));
   }, []);
 
   useEffect(() => {
@@ -74,30 +111,27 @@ export const ArcaneArena: React.FC = () => {
     if (!gameStarted) return;
     
     const mockInterval = setInterval(() => {
-      setRemotePlayers([
-        {
-          id: 'dummy1',
-          nickname: 'ShadowBane',
-          x: 150 * Math.sin(Date.now() / 1500),
-          y: 150 * Math.cos(Date.now() / 1500),
-          hp: 8,
-          ammo: 3,
-          isReloading: false,
-          lastUpdated: Date.now(),
-          angle: Math.sin(Date.now() / 2000) * Math.PI
-        },
-        {
-          id: 'dummy2',
-          nickname: 'VoidReaper',
-          x: -120 * Math.cos(Date.now() / 1800),
-          y: 80 * Math.sin(Date.now() / 1200),
-          hp: 4,
-          ammo: 1,
-          isReloading: true,
-          lastUpdated: Date.now(),
-          angle: Math.PI / 4
+      setRemotePlayers(prev => prev.map(rp => {
+        if (rp.hp <= 0) return rp; // Don't move dead players
+        
+        if (rp.id === 'dummy1') {
+          return {
+            ...rp,
+            x: 150 * Math.sin(Date.now() / 1500),
+            y: 150 * Math.cos(Date.now() / 1500),
+            angle: Math.sin(Date.now() / 2000) * Math.PI,
+            lastUpdated: Date.now()
+          };
+        } else {
+          return {
+            ...rp,
+            x: -120 * Math.cos(Date.now() / 1800),
+            y: 80 * Math.sin(Date.now() / 1200),
+            angle: Math.PI / 4,
+            lastUpdated: Date.now()
+          };
         }
-      ]);
+      }));
     }, 100);
 
     return () => clearInterval(mockInterval);
@@ -119,6 +153,7 @@ export const ArcaneArena: React.FC = () => {
         localPlayer={localPlayer} 
         remotePlayers={remotePlayers} 
         onPlayerUpdate={updateLocalPlayer} 
+        onEnemyHit={handleEnemyHit}
       />
       
       <HUD 
