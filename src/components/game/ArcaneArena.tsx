@@ -152,20 +152,6 @@ export const ArcaneArena: React.FC = () => {
           };
         }
       }));
-
-      // Occasionally simulate the player taking damage (every ~10 seconds)
-      if (Math.random() < 0.01) {
-        setLocalPlayer(prev => {
-          if (!prev) return null;
-          const newHp = Math.max(0, prev.hp - 1);
-          if (newHp < lastHpRef.current) {
-            setShowDamageFlash(true);
-            setTimeout(() => setShowDamageFlash(false), 200);
-          }
-          lastHpRef.current = newHp;
-          return { ...prev, hp: newHp };
-        });
-      }
     }, 100);
 
     return () => clearInterval(mockInterval);

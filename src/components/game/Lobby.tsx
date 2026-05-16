@@ -54,9 +54,13 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
             <Input 
               placeholder="Type your name..." 
               value={nickname}
+              maxLength={12}
               onChange={(e) => setNickname(e.target.value)}
               className="cartoon-border h-14 text-xl font-bold bg-muted/50 rounded-2xl"
             />
+            <div className="text-right text-[10px] font-black text-black/40 uppercase tracking-tighter">
+              {nickname.length} / 12
+            </div>
           </div>
 
           <div className="space-y-3">
