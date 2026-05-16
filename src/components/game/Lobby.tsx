@@ -1,23 +1,25 @@
 
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Gamepad2, Check, Users, Plus, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { db } from '@/lib/firebase';
+import { useFirestore, useCollection } from '@/firebase';
 import { 
   collection, 
-  onSnapshot, 
   addDoc, 
   query, 
   orderBy,
   doc,
-  getDocs
+  setDoc,
+  serverTimestamp
 } from 'firebase/firestore';
 import { RoomData } from '@/lib/game-types';
+import { errorEmitter } from '@/firebase/error-emitter';
+import { FirestorePermissionError } from '@/firebase/errors';
 
 interface LobbyProps {
   onJoin: (room: RoomData, nickname: string, color: string) => void;
@@ -34,39 +36,17 @@ const COLORS = [
 ];
 
 export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
+  const db = useFirestore();
   const [nickname, setNickname] = useState('');
   const [selectedColor, setSelectedColor] = useState(COLORS[4].hex);
   const [step, setStep] = useState<'profile' | 'rooms'>('profile');
-  const [rooms, setRooms] = useState<RoomData[]>([]);
   const [isCreating, setIsCreating] = useState(false);
-  const [isLoadingRooms, setIsLoadingRooms] = useState(true);
 
-  useEffect(() => {
-    const roomsRef = collection(db, 'rooms');
-    const q = query(roomsRef, orderBy('createdAt', 'desc'));
-    
-    const unsubscribe = onSnapshot(q, async (snapshot) => {
-      const roomList: RoomData[] = [];
-      for (const roomDoc of snapshot.docs) {
-        const data = roomDoc.data();
-        // Count active players in subcollection
-        const playersRef = collection(db, 'rooms', roomDoc.id, 'players');
-        const playersSnap = await getDocs(playersRef);
-        
-        roomList.push({
-          id: roomDoc.id,
-          name: data.name,
-          maxPlayers: data.maxPlayers,
-          status: data.status,
-          playerCount: playersSnap.size
-        });
-      }
-      setRooms(roomList);
-      setIsLoadingRooms(false);
-    });
+  const roomsQuery = useMemo(() => {
+    return query(collection(db, 'rooms'), orderBy('createdAt', 'desc'));
+  }, [db]);
 
-    return () => unsubscribe();
-  }, []);
+  const { data: rooms, loading: isLoadingRooms } = useCollection<RoomData>(roomsQuery);
 
   const handleNext = () => {
     if (nickname.trim()) {
@@ -77,26 +57,28 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   const handleCreateRoom = async () => {
     setIsCreating(true);
     const roomName = `${nickname}'s Arena`;
-    try {
-      const docRef = await addDoc(collection(db, 'rooms'), {
-        name: roomName,
-        maxPlayers: 4,
-        status: 'waiting',
-        createdAt: Date.now()
+    const roomRef = doc(collection(db, 'rooms'));
+    const roomData = {
+      name: roomName,
+      maxPlayers: 4,
+      status: 'waiting',
+      createdAt: Date.now(),
+      playerCount: 1 // Starting with the creator
+    };
+
+    setDoc(roomRef, roomData)
+      .then(() => {
+        onJoin({ ...roomData, id: roomRef.id }, nickname, selectedColor);
+      })
+      .catch(async (err) => {
+        const permissionError = new FirestorePermissionError({
+          path: roomRef.path,
+          operation: 'create',
+          requestResourceData: roomData,
+        });
+        errorEmitter.emit('permission-error', permissionError);
+        setIsCreating(false);
       });
-      const newRoom: RoomData = {
-        id: docRef.id,
-        name: roomName,
-        maxPlayers: 4,
-        status: 'waiting',
-        playerCount: 0
-      };
-      onJoin(newRoom, nickname, selectedColor);
-    } catch (e) {
-      console.error("Error creating room", e);
-    } finally {
-      setIsCreating(false);
-    }
   };
 
   const handleJoinRoom = (room: RoomData) => {
@@ -183,7 +165,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                     <Loader2 className="w-6 h-6 animate-spin" />
                     <span className="text-[10px] font-bold uppercase">Searching for arenas...</span>
                   </div>
-                ) : rooms.length === 0 ? (
+                ) : !rooms || rooms.length === 0 ? (
                   <div className="text-center py-4 opacity-40 italic text-xs font-bold uppercase">No arenas found. Create one!</div>
                 ) : (
                   rooms.map((room) => (
