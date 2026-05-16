@@ -9,10 +9,10 @@ import {
   PLAYER_MAX_HP, 
   PLAYER_MAX_AMMO,
   SHOT_COOLDOWN_MS,
-  RELOAD_TIME_MS,
   PROJECTILE_SPEED,
   PROJECTILE_MAX_RANGE_PX,
-  DASH_SPEED
+  DASH_SPEED,
+  RELOAD_TIME_MS
 } from '@/lib/game-types';
 
 interface ArenaCanvasProps {
@@ -28,7 +28,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const [projectiles, setProjectiles] = useState<Projectile[]>([]);
+  
+  // Use refs for projectiles to avoid high-frequency React re-renders
+  const projectilesRef = useRef<Projectile[]>([]);
   const [lastShotTime, setLastShotTime] = useState(0);
   const [reloadStartTime, setReloadStartTime] = useState(0);
   const [targetDashPos, setTargetDashPos] = useState<{x: number, y: number} | null>(null);
@@ -37,7 +39,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const [isAiming, setIsAiming] = useState(false);
   const [aimAngle, setAimAngle] = useState(0);
 
-  // Use refs for values needed in the high-frequency game loop
   const playerRef = useRef(localPlayer);
   const remotePlayersRef = useRef(remotePlayers);
   const targetDashRef = useRef(targetDashPos);
@@ -64,7 +65,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     aimAngleRef.current = aimAngle;
   }, [aimAngle]);
 
-  // Convert screen coordinates to world coordinates
   const screenToWorld = useCallback((screenX: number, screenY: number) => {
     if (!containerRef.current) return { x: 0, y: 0 };
     const rect = containerRef.current.getBoundingClientRect();
@@ -77,7 +77,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     };
   }, []);
 
-  // Handle Input: Right Click for Dash
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     const worldPos = screenToWorld(e.clientX, e.clientY);
@@ -91,7 +90,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     }
   }, [screenToWorld]);
 
-  // Handle Input: Aim Start
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return;
     const player = playerRef.current;
@@ -108,7 +106,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     onPlayerUpdate({ angle });
   }, [lastShotTime, screenToWorld, onPlayerUpdate]);
 
-  // Handle Input: Fire Shot
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0 || !isAimingRef.current) return;
 
@@ -127,7 +124,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       active: true
     };
 
-    setProjectiles(prev => [...prev, newProjectile]);
+    projectilesRef.current.push(newProjectile);
     setLastShotTime(now);
     
     const newAmmo = player.ammo - 1;
@@ -141,17 +138,17 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     setIsAiming(false);
   }, [onPlayerUpdate]);
 
-  // Handle Input: Update Aim
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
-    if (!isAimingRef.current) return;
-    const player = playerRef.current;
     const worldPos = screenToWorld(e.clientX, e.clientY);
+    const player = playerRef.current;
     const angle = Math.atan2(worldPos.y - player.y, worldPos.x - player.x);
-    setAimAngle(angle);
-    onPlayerUpdate({ angle });
+    
+    if (isAimingRef.current) {
+      setAimAngle(angle);
+      onPlayerUpdate({ angle });
+    }
   }, [screenToWorld, onPlayerUpdate]);
 
-  // Keyboard: R for Manual Reload
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const player = playerRef.current;
@@ -164,7 +161,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onPlayerUpdate]);
 
-  // Game Loop
   useEffect(() => {
     let animationFrameId: number;
     let lastTimestamp = 0;
@@ -177,7 +173,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const player = playerRef.current;
       const targetDash = targetDashRef.current;
 
-      // Update Dash Movement
       if (targetDash) {
         const dx = targetDash.x - player.x;
         const dy = targetDash.y - player.y;
@@ -201,19 +196,19 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Update Reload
       if (player.isReloading) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
           onPlayerUpdate({ isReloading: false, ammo: PLAYER_MAX_AMMO });
         }
       }
 
-      // Update Projectiles
-      setProjectiles(prev => prev.map(p => {
+      // Update Projectiles logic
+      projectilesRef.current = projectilesRef.current.map(p => {
         if (!p.active) return p;
         const dx = p.vx * deltaTime;
         const dy = p.vy * deltaTime;
-        const newDist = p.distanceTraveled + Math.sqrt(dx * dx + dy * dy);
+        const stepDist = Math.sqrt(dx * dx + dy * dy);
+        const newDist = p.distanceTraveled + stepDist;
         
         if (newDist > PROJECTILE_MAX_RANGE_PX) return { ...p, active: false };
 
@@ -225,7 +220,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
 
         return { ...p, x: nextX, y: nextY, distanceTraveled: newDist };
-      }).filter(p => p.active));
+      }).filter(p => p.active);
 
       render();
       animationFrameId = requestAnimationFrame(update);
@@ -254,9 +249,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
+      // Center the camera on the player
       ctx.translate(centerX - player.x, centerY - player.y);
 
-      // Draw Arena Background
       ctx.beginPath();
       ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
       ctx.fillStyle = '#1a141a';
@@ -265,7 +260,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.lineWidth = 4;
       ctx.stroke();
 
-      // Grid Pattern
       ctx.strokeStyle = 'rgba(251, 161, 255, 0.05)';
       ctx.lineWidth = 1;
       const gridSize = 80;
@@ -280,7 +274,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.stroke();
       }
 
-      // Draw Trajectory if aiming
       if (isAimingRef.current) {
         ctx.beginPath();
         ctx.setLineDash([10, 5]);
@@ -289,13 +282,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           player.x + Math.cos(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX,
           player.y + Math.sin(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX
         );
-        ctx.strokeStyle = 'rgba(251, 161, 255, 0.4)';
+        ctx.strokeStyle = 'rgba(251, 161, 255, 0.6)';
         ctx.lineWidth = 2;
         ctx.stroke();
         ctx.setLineDash([]);
       }
 
-      // Draw Dash Ring for Local Player
       ctx.beginPath();
       ctx.setLineDash([5, 5]);
       ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
@@ -303,8 +295,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw Projectiles
-      projectiles.forEach(p => {
+      projectilesRef.current.forEach(p => {
         ctx.beginPath();
         ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
         ctx.fillStyle = '#FBA1FF';
@@ -314,12 +305,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.shadowBlur = 0;
       });
 
-      // Draw Remote Players
       remotes.forEach(p => {
         drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp);
       });
 
-      // Draw Local Player
       drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp);
 
       ctx.restore();
@@ -327,7 +316,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number) => {
       const radius = 16;
-      
       ctx.shadowBlur = 20;
       ctx.shadowColor = isLocal ? '#FBA1FF' : '#2C1AF2';
 
@@ -337,7 +325,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      // Pointer
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
@@ -349,7 +336,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.fill();
       ctx.restore();
 
-      // HP Bar
       const hpBarW = 44;
       const hpBarH = 5;
       ctx.fillStyle = 'rgba(0,0,0,0.5)';
@@ -357,7 +343,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.fillStyle = isLocal ? '#FBA1FF' : '#ff4b4b';
       ctx.fillRect(x - hpBarW / 2, y - radius - 18, hpBarW * (hp / PLAYER_MAX_HP), hpBarH);
 
-      // Name
       ctx.font = 'bold 13px Space Grotesk';
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';

@@ -24,12 +24,17 @@ export interface Projectile {
 export const ARENA_RADIUS_METERS = 7.5; // 15m diameter
 export const PIXELS_PER_METER = 40;
 export const ARENA_RADIUS_PX = ARENA_RADIUS_METERS * PIXELS_PER_METER;
-export const DASH_RADIUS_METERS = 5; // Updated to 5m range
+
+// Dash range adjusted to 2.5m radius (5m total diameter)
+export const DASH_RADIUS_METERS = 2.5; 
 export const DASH_RADIUS_PX = DASH_RADIUS_METERS * PIXELS_PER_METER;
+
 export const PROJECTILE_MAX_RANGE_METERS = 8;
 export const PROJECTILE_MAX_RANGE_PX = PROJECTILE_MAX_RANGE_METERS * PIXELS_PER_METER;
-// Speed is set equal to max range meters per second, so it takes exactly 1s to reach the limit
+
+// Speed set so it travels PROJECTILE_MAX_RANGE_METERS in exactly 1 second
 export const PROJECTILE_SPEED = PROJECTILE_MAX_RANGE_METERS * PIXELS_PER_METER; 
+
 export const PLAYER_MAX_HP = 10;
 export const PLAYER_MAX_AMMO = 3;
 export const SHOT_COOLDOWN_MS = 500;
