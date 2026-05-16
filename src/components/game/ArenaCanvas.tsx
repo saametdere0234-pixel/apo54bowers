@@ -382,7 +382,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number, color?: string) => {
       const radius = 22;
-      const primaryColor = color || (isLocal ? '#FFEB3B' : '#FF5252');
+      const primaryColor = color || (isLocal ? '#FFEB3B' : '#FF0000');
       
       // Blob Body
       ctx.beginPath();

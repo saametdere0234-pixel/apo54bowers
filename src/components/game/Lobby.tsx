@@ -13,13 +13,13 @@ interface LobbyProps {
 }
 
 const COLORS = [
-  { name: 'red', hex: '#FF5252' },
+  { name: 'red', hex: '#FF0000' },
   { name: 'orange', hex: '#FF9800' },
   { name: 'pink', hex: '#E91E63' },
   { name: 'purple', hex: '#9C27B0' },
   { name: 'blue', hex: '#2196F3' },
   { name: 'green', hex: '#4CAF50' },
-  { name: 'white', hex: '#FFFFFF' },
+  { name: 'gray', hex: '#808080' },
 ];
 
 export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
@@ -54,7 +54,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
               className="p-6 rounded-3xl cartoon-border rotate-3 hover:-rotate-3 transition-all duration-300"
               style={{ backgroundColor: selectedColor }}
             >
-              <Gamepad2 className={cn("w-16 h-16", selectedColor === '#FFFFFF' ? 'text-black' : 'text-white')} />
+              <Gamepad2 className="w-16 h-16 text-white" />
             </div>
           </div>
           <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">APO54BOWERS</CardTitle>
@@ -98,7 +98,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                   style={{ backgroundColor: color.hex }}
                 >
                   {selectedColor === color.hex && (
-                    <Check className={cn("w-5 h-5", color.hex === '#FFFFFF' ? 'text-black' : 'text-white')} />
+                    <Check className="w-5 h-5 text-white" />
                   )}
                 </button>
               ))}

@@ -46,7 +46,7 @@ export const ArcaneArena: React.FC = () => {
         isReloading: false,
         lastUpdated: Date.now(),
         angle: 0,
-        color: '#FF5252'
+        color: '#FF0000'
       },
       {
         id: 'dummy2',
