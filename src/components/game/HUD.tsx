@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { Heart, Zap, Loader2, Users } from 'lucide-react';
-import { Progress } from '@/components/ui/progress';
 import { PlayerState, PLAYER_MAX_HP, PLAYER_MAX_AMMO } from '@/lib/game-types';
+import { cn } from '@/lib/utils';
 
 interface HUDProps {
   player: PlayerState;
@@ -34,12 +34,12 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
           <div className="space-y-1">
             <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider">
               <span className="flex items-center gap-1"><Heart className="w-4 h-4 fill-destructive text-destructive" /> HEALTH</span>
-              <span>{player.hp} / {PLAYER_MAX_HP}</span>
+              <span>{Math.max(0, player.hp)} / {PLAYER_MAX_HP}</span>
             </div>
             <div className="h-4 w-full bg-muted cartoon-border overflow-hidden rounded-full">
                <div 
                 className="h-full bg-destructive transition-all duration-300"
-                style={{ width: `${(player.hp / PLAYER_MAX_HP) * 100}%` }}
+                style={{ width: `${(Math.max(0, player.hp) / PLAYER_MAX_HP) * 100}%` }}
                />
             </div>
           </div>
@@ -86,22 +86,34 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
             <h2 className="text-xl font-black tracking-tighter italic uppercase">PLAYER LIST</h2>
           </div>
           <div className="space-y-6">
-            {allPlayers.map((p) => (
-              <div key={p.id} className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className={`text-sm font-black uppercase tracking-wide ${p.id === player.id ? 'text-secondary' : 'text-foreground'}`}>
-                    {p.nickname} {p.id === player.id && "⭐"}
-                  </span>
-                  <span className="text-xs font-black">{p.hp} HP</span>
+            {allPlayers.map((p) => {
+              const isDead = p.hp <= 0;
+              return (
+                <div key={p.id} className="space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className={cn(
+                      "text-sm font-black uppercase tracking-wide",
+                      p.id === player.id ? 'text-secondary' : 'text-foreground',
+                      isDead && "line-through opacity-40"
+                    )}>
+                      {p.nickname} {p.id === player.id && "⭐"}
+                    </span>
+                    {!isDead && <span className="text-xs font-black">{p.hp} HP</span>}
+                  </div>
+                  {!isDead && (
+                    <div className="h-3 w-full bg-muted cartoon-border rounded-full overflow-hidden">
+                      <div 
+                        className={cn(
+                          "h-full transition-all duration-500",
+                          p.id === player.id ? 'bg-secondary' : 'bg-accent'
+                        )} 
+                        style={{ width: `${(p.hp / PLAYER_MAX_HP) * 100}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
-                <div className="h-3 w-full bg-muted cartoon-border rounded-full overflow-hidden">
-                  <div 
-                    className={`h-full transition-all duration-500 ${p.id === player.id ? 'bg-secondary' : 'bg-accent'}`} 
-                    style={{ width: `${(p.hp / PLAYER_MAX_HP) * 100}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
           <div className="mt-8 text-[10px] text-muted-foreground uppercase font-black tracking-widest text-center">
             HOLD TAB TO VIEW

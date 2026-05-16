@@ -173,16 +173,6 @@ export const ArcaneArena: React.FC = () => {
         reloadProgress={reloadProgress}
         showScoreboard={showScoreboard}
       />
-      
-      <div className="absolute top-8 left-8 p-4 border-l-2 border-primary/40 bg-card/40 backdrop-blur-md pointer-events-none">
-        <h1 className="text-xl font-black tracking-tighter text-primary">ARCANE ARENA</h1>
-        <p className="text-[10px] text-muted-foreground uppercase tracking-widest">Protocol v4.2 // Sector Echo</p>
-      </div>
-
-      <div className="absolute top-8 right-8 text-right p-4 border-r-2 border-secondary/40 bg-card/40 backdrop-blur-md pointer-events-none">
-        <div className="text-sm font-bold text-secondary">CONNECTED</div>
-        <div className="text-[10px] text-muted-foreground font-mono">LATENCY: 12ms</div>
-      </div>
     </div>
   );
 };
