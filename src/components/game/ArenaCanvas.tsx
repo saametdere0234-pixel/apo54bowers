@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
@@ -33,11 +32,17 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const [lastShotTime, setLastShotTime] = useState(0);
   const [reloadStartTime, setReloadStartTime] = useState(0);
   const [targetDashPos, setTargetDashPos] = useState<{x: number, y: number} | null>(null);
+  
+  // Aiming state
+  const [isAiming, setIsAiming] = useState(false);
+  const [aimAngle, setAimAngle] = useState(0);
 
-  // Use refs for values needed in the high-frequency game loop to avoid re-creating the loop
+  // Use refs for values needed in the high-frequency game loop
   const playerRef = useRef(localPlayer);
   const remotePlayersRef = useRef(remotePlayers);
   const targetDashRef = useRef(targetDashPos);
+  const isAimingRef = useRef(false);
+  const aimAngleRef = useRef(0);
 
   useEffect(() => {
     playerRef.current = localPlayer;
@@ -51,6 +56,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     targetDashRef.current = targetDashPos;
   }, [targetDashPos]);
 
+  useEffect(() => {
+    isAimingRef.current = isAiming;
+  }, [isAiming]);
+
+  useEffect(() => {
+    aimAngleRef.current = aimAngle;
+  }, [aimAngle]);
+
   // Convert screen coordinates to world coordinates
   const screenToWorld = useCallback((screenX: number, screenY: number) => {
     if (!containerRef.current) return { x: 0, y: 0 };
@@ -58,7 +71,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const centerX = rect.width / 2;
     const centerY = rect.height / 2;
     
-    // In follow camera: World = Screen - Center + Player
     return {
       x: (screenX - rect.left) - centerX + playerRef.current.x,
       y: (screenY - rect.top) - centerY + playerRef.current.y
@@ -70,7 +82,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     e.preventDefault();
     const worldPos = screenToWorld(e.clientX, e.clientY);
 
-    // Check distance from player for dash validation
     const dx = worldPos.x - playerRef.current.x;
     const dy = worldPos.y - playerRef.current.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -80,7 +91,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     }
   }, [screenToWorld]);
 
-  // Handle Input: Left Click for Shot
+  // Handle Input: Aim Start
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return;
     const player = playerRef.current;
@@ -90,10 +101,20 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const now = Date.now();
     if (now - lastShotTime < SHOT_COOLDOWN_MS) return;
 
+    setIsAiming(true);
     const worldPos = screenToWorld(e.clientX, e.clientY);
-    const dx = worldPos.x - player.x;
-    const dy = worldPos.y - player.y;
-    const angle = Math.atan2(dy, dx);
+    const angle = Math.atan2(worldPos.y - player.y, worldPos.x - player.x);
+    setAimAngle(angle);
+    onPlayerUpdate({ angle });
+  }, [lastShotTime, screenToWorld, onPlayerUpdate]);
+
+  // Handle Input: Fire Shot
+  const handleMouseUp = useCallback((e: React.MouseEvent) => {
+    if (e.button !== 0 || !isAimingRef.current) return;
+
+    const player = playerRef.current;
+    const now = Date.now();
+    const angle = aimAngleRef.current;
 
     const newProjectile: Projectile = {
       id: Math.random().toString(36).substr(2, 9),
@@ -116,7 +137,19 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       setReloadStartTime(now);
       onPlayerUpdate({ isReloading: true });
     }
-  }, [lastShotTime, onPlayerUpdate, screenToWorld]);
+
+    setIsAiming(false);
+  }, [onPlayerUpdate]);
+
+  // Handle Input: Update Aim
+  const handleMouseMove = useCallback((e: React.MouseEvent) => {
+    if (!isAimingRef.current) return;
+    const player = playerRef.current;
+    const worldPos = screenToWorld(e.clientX, e.clientY);
+    const angle = Math.atan2(worldPos.y - player.y, worldPos.x - player.x);
+    setAimAngle(angle);
+    onPlayerUpdate({ angle });
+  }, [screenToWorld, onPlayerUpdate]);
 
   // Keyboard: R for Manual Reload
   useEffect(() => {
@@ -175,7 +208,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Update Projectiles (Local visual state)
+      // Update Projectiles
       setProjectiles(prev => prev.map(p => {
         if (!p.active) return p;
         const dx = p.vx * deltaTime;
@@ -207,7 +240,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const player = playerRef.current;
       const remotes = remotePlayersRef.current;
 
-      // Dynamic Canvas Sizing
       if (containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
         if (canvas.width !== rect.width || canvas.height !== rect.height) {
@@ -221,7 +253,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // --- APPLY FOLLOW CAMERA ---
       ctx.save();
       ctx.translate(centerX - player.x, centerY - player.y);
 
@@ -247,6 +278,21 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.moveTo(-ARENA_RADIUS_PX, i);
         ctx.lineTo(ARENA_RADIUS_PX, i);
         ctx.stroke();
+      }
+
+      // Draw Trajectory if aiming
+      if (isAimingRef.current) {
+        ctx.beginPath();
+        ctx.setLineDash([10, 5]);
+        ctx.moveTo(player.x, player.y);
+        ctx.lineTo(
+          player.x + Math.cos(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX,
+          player.y + Math.sin(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX
+        );
+        ctx.strokeStyle = 'rgba(251, 161, 255, 0.4)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       // Draw Dash Ring for Local Player
@@ -320,7 +366,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     animationFrameId = requestAnimationFrame(update);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [reloadStartTime, onPlayerUpdate]); // Only depend on state that starts/ends timers
+  }, [reloadStartTime, onPlayerUpdate]);
 
   return (
     <div 
@@ -328,6 +374,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       className="relative w-full h-full bg-[#120c12] cursor-crosshair"
       onContextMenu={handleContextMenu}
       onMouseDown={handleMouseDown}
+      onMouseUp={handleMouseUp}
+      onMouseMove={handleMouseMove}
     >
       <canvas 
         ref={canvasRef}
