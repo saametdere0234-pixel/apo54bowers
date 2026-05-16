@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
@@ -12,8 +13,7 @@ import {
   RELOAD_TIME_MS,
   PROJECTILE_SPEED,
   PROJECTILE_MAX_RANGE_PX,
-  DASH_SPEED,
-  PIXELS_PER_METER
+  DASH_SPEED
 } from '@/lib/game-types';
 
 interface ArenaCanvasProps {
@@ -32,56 +32,74 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const [projectiles, setProjectiles] = useState<Projectile[]>([]);
   const [lastShotTime, setLastShotTime] = useState(0);
   const [reloadStartTime, setReloadStartTime] = useState(0);
-  const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
   const [targetDashPos, setTargetDashPos] = useState<{x: number, y: number} | null>(null);
 
-  const dashRadius = DASH_RADIUS_PX;
+  // Use refs for values needed in the high-frequency game loop to avoid re-creating the loop
+  const playerRef = useRef(localPlayer);
+  const remotePlayersRef = useRef(remotePlayers);
+  const targetDashRef = useRef(targetDashPos);
+
+  useEffect(() => {
+    playerRef.current = localPlayer;
+  }, [localPlayer]);
+
+  useEffect(() => {
+    remotePlayersRef.current = remotePlayers;
+  }, [remotePlayers]);
+
+  useEffect(() => {
+    targetDashRef.current = targetDashPos;
+  }, [targetDashPos]);
+
+  // Convert screen coordinates to world coordinates
+  const screenToWorld = useCallback((screenX: number, screenY: number) => {
+    if (!containerRef.current) return { x: 0, y: 0 };
+    const rect = containerRef.current.getBoundingClientRect();
+    const centerX = rect.width / 2;
+    const centerY = rect.height / 2;
+    
+    // In follow camera: World = Screen - Center + Player
+    return {
+      x: (screenX - rect.left) - centerX + playerRef.current.x,
+      y: (screenY - rect.top) - centerY + playerRef.current.y
+    };
+  }, []);
 
   // Handle Input: Right Click for Dash
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
-    if (!containerRef.current) return;
+    const worldPos = screenToWorld(e.clientX, e.clientY);
 
-    const rect = containerRef.current.getBoundingClientRect();
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
+    // Check distance from player for dash validation
+    const dx = worldPos.x - playerRef.current.x;
+    const dy = worldPos.y - playerRef.current.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
 
-    const clickX = e.clientX - rect.left - centerX;
-    const clickY = e.clientY - rect.top - centerY;
-
-    // Check distance from player
-    const dist = Math.sqrt(Math.pow(clickX - localPlayer.x, 2) + Math.pow(clickY - localPlayer.y, 2));
-
-    if (dist <= dashRadius) {
-      setTargetDashPos({ x: clickX, y: clickY });
+    if (dist <= DASH_RADIUS_PX) {
+      setTargetDashPos(worldPos);
     }
-  }, [localPlayer.x, localPlayer.y, dashRadius]);
+  }, [screenToWorld]);
 
   // Handle Input: Left Click for Shot
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0) return; // Only Left Click
-    if (localPlayer.ammo <= 0 || localPlayer.isReloading) return;
+    if (e.button !== 0) return;
+    const player = playerRef.current;
+    
+    if (player.ammo <= 0 || player.isReloading) return;
     
     const now = Date.now();
     if (now - lastShotTime < SHOT_COOLDOWN_MS) return;
 
-    if (!containerRef.current) return;
-    const rect = containerRef.current.getBoundingClientRect();
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-
-    const targetX = e.clientX - rect.left - centerX;
-    const targetY = e.clientY - rect.top - centerY;
-
-    const dx = targetX - localPlayer.x;
-    const dy = targetY - localPlayer.y;
+    const worldPos = screenToWorld(e.clientX, e.clientY);
+    const dx = worldPos.x - player.x;
+    const dy = worldPos.y - player.y;
     const angle = Math.atan2(dy, dx);
 
     const newProjectile: Projectile = {
       id: Math.random().toString(36).substr(2, 9),
-      ownerId: localPlayer.id,
-      x: localPlayer.x,
-      y: localPlayer.y,
+      ownerId: player.id,
+      x: player.x,
+      y: player.y,
       vx: Math.cos(angle) * PROJECTILE_SPEED,
       vy: Math.sin(angle) * PROJECTILE_SPEED,
       distanceTraveled: 0,
@@ -91,26 +109,27 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     setProjectiles(prev => [...prev, newProjectile]);
     setLastShotTime(now);
     
-    const newAmmo = localPlayer.ammo - 1;
+    const newAmmo = player.ammo - 1;
     onPlayerUpdate({ ammo: newAmmo, angle });
 
     if (newAmmo === 0) {
       setReloadStartTime(now);
       onPlayerUpdate({ isReloading: true });
     }
-  }, [localPlayer, lastShotTime, onPlayerUpdate]);
+  }, [lastShotTime, onPlayerUpdate, screenToWorld]);
 
-  // Handle Keyboard: R for Manual Reload
+  // Keyboard: R for Manual Reload
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === 'r' && !localPlayer.isReloading && localPlayer.ammo < PLAYER_MAX_AMMO) {
+      const player = playerRef.current;
+      if (e.key.toLowerCase() === 'r' && !player.isReloading && player.ammo < PLAYER_MAX_AMMO) {
         setReloadStartTime(Date.now());
         onPlayerUpdate({ isReloading: true });
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [localPlayer.isReloading, localPlayer.ammo, onPlayerUpdate]);
+  }, [onPlayerUpdate]);
 
   // Game Loop
   useEffect(() => {
@@ -122,22 +141,24 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const deltaTime = (timestamp - lastTimestamp) / 1000;
       lastTimestamp = timestamp;
 
+      const player = playerRef.current;
+      const targetDash = targetDashRef.current;
+
       // Update Dash Movement
-      if (targetDashPos) {
-        const dx = targetDashPos.x - localPlayer.x;
-        const dy = targetDashPos.y - localPlayer.y;
+      if (targetDash) {
+        const dx = targetDash.x - player.x;
+        const dy = targetDash.y - player.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
 
         if (dist < 2) {
-          onPlayerUpdate({ x: targetDashPos.x, y: targetDashPos.y });
+          onPlayerUpdate({ x: targetDash.x, y: targetDash.y });
           setTargetDashPos(null);
         } else {
           const moveDist = DASH_SPEED * deltaTime;
           const ratio = moveDist / dist;
-          const newX = localPlayer.x + dx * Math.min(ratio, 1);
-          const newY = localPlayer.y + dy * Math.min(ratio, 1);
+          const newX = player.x + dx * Math.min(ratio, 1);
+          const newY = player.y + dy * Math.min(ratio, 1);
           
-          // Constrain to Arena
           const arenaDist = Math.sqrt(newX * newX + newY * newY);
           if (arenaDist < ARENA_RADIUS_PX) {
              onPlayerUpdate({ x: newX, y: newY });
@@ -148,34 +169,27 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       }
 
       // Update Reload
-      if (localPlayer.isReloading) {
+      if (player.isReloading) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
           onPlayerUpdate({ isReloading: false, ammo: PLAYER_MAX_AMMO });
         }
       }
 
-      // Update Projectiles
+      // Update Projectiles (Local visual state)
       setProjectiles(prev => prev.map(p => {
         if (!p.active) return p;
         const dx = p.vx * deltaTime;
         const dy = p.vy * deltaTime;
         const newDist = p.distanceTraveled + Math.sqrt(dx * dx + dy * dy);
         
-        if (newDist > PROJECTILE_MAX_RANGE_PX) {
-          return { ...p, active: false };
-        }
+        if (newDist > PROJECTILE_MAX_RANGE_PX) return { ...p, active: false };
 
         const nextX = p.x + dx;
         const nextY = p.y + dy;
 
-        // Check Arena Bounds
         if (Math.sqrt(nextX * nextX + nextY * nextY) > ARENA_RADIUS_PX) {
           return { ...p, active: false };
         }
-
-        // Simple collision detection (in a real app, this would be server-side or more robust)
-        // Check collisions with remote players locally just for visual feedback or simple p2p hit events
-        // Since we are simulating, we'll just move them.
 
         return { ...p, x: nextX, y: nextY, distanceTraveled: newDist };
       }).filter(p => p.active));
@@ -190,125 +204,134 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      const player = playerRef.current;
+      const remotes = remotePlayersRef.current;
+
+      // Dynamic Canvas Sizing
+      if (containerRef.current) {
+        const rect = containerRef.current.getBoundingClientRect();
+        if (canvas.width !== rect.width || canvas.height !== rect.height) {
+          canvas.width = rect.width;
+          canvas.height = rect.height;
+        }
+      }
+
       const centerX = canvas.width / 2;
       const centerY = canvas.height / 2;
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+      // --- APPLY FOLLOW CAMERA ---
+      ctx.save();
+      ctx.translate(centerX - player.x, centerY - player.y);
+
       // Draw Arena Background
       ctx.beginPath();
-      ctx.arc(centerX, centerY, ARENA_RADIUS_PX, 0, Math.PI * 2);
-      ctx.fillStyle = '#282029';
+      ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
+      ctx.fillStyle = '#1a141a';
       ctx.fill();
       ctx.strokeStyle = '#FBA1FF';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 4;
       ctx.stroke();
 
       // Grid Pattern
       ctx.strokeStyle = 'rgba(251, 161, 255, 0.05)';
       ctx.lineWidth = 1;
-      for (let i = -ARENA_RADIUS_PX; i < ARENA_RADIUS_PX; i += 40) {
+      const gridSize = 80;
+      for (let i = -ARENA_RADIUS_PX; i <= ARENA_RADIUS_PX; i += gridSize) {
         ctx.beginPath();
-        ctx.moveTo(centerX + i, centerY - Math.sqrt(ARENA_RADIUS_PX**2 - i**2));
-        ctx.lineTo(centerX + i, centerY + Math.sqrt(ARENA_RADIUS_PX**2 - i**2));
+        ctx.moveTo(i, -ARENA_RADIUS_PX);
+        ctx.lineTo(i, ARENA_RADIUS_PX);
         ctx.stroke();
         ctx.beginPath();
-        ctx.moveTo(centerX - Math.sqrt(ARENA_RADIUS_PX**2 - i**2), centerY + i);
-        ctx.lineTo(centerX + Math.sqrt(ARENA_RADIUS_PX**2 - i**2), centerY + i);
+        ctx.moveTo(-ARENA_RADIUS_PX, i);
+        ctx.lineTo(ARENA_RADIUS_PX, i);
         ctx.stroke();
       }
 
       // Draw Dash Ring for Local Player
       ctx.beginPath();
       ctx.setLineDash([5, 5]);
-      ctx.arc(centerX + localPlayer.x, centerY + localPlayer.y, dashRadius, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(251, 161, 255, 0.4)';
+      ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(251, 161, 255, 0.3)';
       ctx.stroke();
       ctx.setLineDash([]);
 
       // Draw Projectiles
       projectiles.forEach(p => {
         ctx.beginPath();
-        ctx.arc(centerX + p.x, centerY + p.y, 4, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
         ctx.fillStyle = '#FBA1FF';
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = 15;
         ctx.shadowColor = '#FBA1FF';
         ctx.fill();
         ctx.shadowBlur = 0;
       });
 
       // Draw Remote Players
-      remotePlayers.forEach(p => {
-        drawPlayer(ctx, centerX + p.x, centerY + p.y, p.nickname, false, p.angle, p.hp);
+      remotes.forEach(p => {
+        drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp);
       });
 
       // Draw Local Player
-      drawPlayer(ctx, centerX + localPlayer.x, centerY + localPlayer.y, localPlayer.nickname, true, localPlayer.angle, localPlayer.hp);
+      drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp);
+
+      ctx.restore();
     };
 
     const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number) => {
       const radius = 16;
       
-      // Shadow/Glow
-      ctx.shadowBlur = 15;
+      ctx.shadowBlur = 20;
       ctx.shadowColor = isLocal ? '#FBA1FF' : '#2C1AF2';
 
-      // Body
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = isLocal ? '#FBA1FF' : '#2C1AF2';
       ctx.fill();
       ctx.shadowBlur = 0;
 
-      // Facing Direction (Eyes/Arrow Pointer)
+      // Pointer
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
       ctx.beginPath();
-      ctx.moveTo(radius - 4, -4);
-      ctx.lineTo(radius + 4, 0);
-      ctx.lineTo(radius - 4, 4);
+      ctx.moveTo(radius - 2, -5);
+      ctx.lineTo(radius + 8, 0);
+      ctx.lineTo(radius - 2, 5);
       ctx.fillStyle = '#ffffff';
       ctx.fill();
       ctx.restore();
 
-      // HP Bar Mini
-      const hpBarW = 40;
-      const hpBarH = 4;
-      ctx.fillStyle = '#282029';
-      ctx.fillRect(x - hpBarW / 2, y - radius - 15, hpBarW, hpBarH);
+      // HP Bar
+      const hpBarW = 44;
+      const hpBarH = 5;
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(x - hpBarW / 2, y - radius - 18, hpBarW, hpBarH);
       ctx.fillStyle = isLocal ? '#FBA1FF' : '#ff4b4b';
-      ctx.fillRect(x - hpBarW / 2, y - radius - 15, hpBarW * (hp / PLAYER_MAX_HP), hpBarH);
+      ctx.fillRect(x - hpBarW / 2, y - radius - 18, hpBarW * (hp / PLAYER_MAX_HP), hpBarH);
 
       // Name
-      ctx.font = 'bold 12px Space Grotesk';
+      ctx.font = 'bold 13px Space Grotesk';
       ctx.fillStyle = '#ffffff';
       ctx.textAlign = 'center';
-      ctx.fillText(name, x, y - radius - 20);
+      ctx.fillText(name, x, y - radius - 25);
     };
 
     animationFrameId = requestAnimationFrame(update);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [localPlayer, remotePlayers, onPlayerUpdate, projectiles, targetDashPos, reloadStartTime]);
+  }, [reloadStartTime, onPlayerUpdate]); // Only depend on state that starts/ends timers
 
   return (
     <div 
       ref={containerRef}
-      className="relative w-full h-full flex items-center justify-center bg-background"
+      className="relative w-full h-full bg-[#120c12] cursor-crosshair"
       onContextMenu={handleContextMenu}
       onMouseDown={handleMouseDown}
-      onMouseMove={(e) => {
-        const rect = containerRef.current?.getBoundingClientRect();
-        if (rect) {
-          setMousePos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
-        }
-      }}
     >
       <canvas 
         ref={canvasRef}
-        width={800}
-        height={800}
-        className="max-w-full max-h-full"
+        className="block w-full h-full"
       />
     </div>
   );
