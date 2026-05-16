@@ -4,15 +4,27 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
-import { Sparkles, Loader2, Gamepad2 } from 'lucide-react';
+import { Sparkles, Loader2, Gamepad2, Check } from 'lucide-react';
 import { generateNickname } from '@/ai/flows/generate-nickname-flow';
+import { cn } from '@/lib/utils';
 
 interface LobbyProps {
-  onJoin: (nickname: string) => void;
+  onJoin: (nickname: string, color: string) => void;
 }
+
+const COLORS = [
+  { name: 'red', hex: '#FF5252' },
+  { name: 'orange', hex: '#FF9800' },
+  { name: 'pink', hex: '#E91E63' },
+  { name: 'purple', hex: '#9C27B0' },
+  { name: 'blue', hex: '#2196F3' },
+  { name: 'green', hex: '#4CAF50' },
+  { name: 'white', hex: '#FFFFFF' },
+];
 
 export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   const [nickname, setNickname] = useState('');
+  const [selectedColor, setSelectedColor] = useState(COLORS[4].hex); // Default to blue
   const [isGenerating, setIsGenerating] = useState(false);
 
   const handleGenerateNickname = async () => {
@@ -29,7 +41,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
 
   const handleJoin = () => {
     if (nickname.trim()) {
-      onJoin(nickname.trim());
+      onJoin(nickname.trim(), selectedColor);
     }
   };
 
@@ -38,8 +50,11 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
       <Card className="w-full max-w-md cartoon-border cartoon-shadow bg-white animate-in zoom-in-95 duration-500">
         <CardHeader className="text-center pt-8">
           <div className="flex justify-center mb-6">
-            <div className="p-6 rounded-3xl bg-primary cartoon-border rotate-3 hover:-rotate-3 transition-transform duration-300">
-              <Gamepad2 className="w-16 h-16 text-black" />
+            <div 
+              className="p-6 rounded-3xl cartoon-border rotate-3 hover:-rotate-3 transition-all duration-300"
+              style={{ backgroundColor: selectedColor }}
+            >
+              <Gamepad2 className={cn("w-16 h-16", selectedColor === '#FFFFFF' ? 'text-black' : 'text-white')} />
             </div>
           </div>
           <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">ARCANE ARENA</CardTitle>
@@ -47,7 +62,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
             Enter the arena and battle!
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-8 px-8">
+        <CardContent className="space-y-6 px-8">
           <div className="space-y-3">
             <label className="text-sm font-black text-black uppercase tracking-widest ml-1">Warrior Nickname</label>
             <div className="flex gap-3">
@@ -66,6 +81,27 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
               >
                 {isGenerating ? <Loader2 className="animate-spin" /> : <Sparkles className="text-black w-6 h-6" />}
               </Button>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <label className="text-sm font-black text-black uppercase tracking-widest ml-1">Core Color</label>
+            <div className="flex flex-wrap gap-2 justify-between">
+              {COLORS.map((color) => (
+                <button
+                  key={color.name}
+                  onClick={() => setSelectedColor(color.hex)}
+                  className={cn(
+                    "w-10 h-10 rounded-full cartoon-border transition-transform hover:scale-110 active:scale-95 flex items-center justify-center",
+                    selectedColor === color.hex ? "scale-110 shadow-lg" : "scale-100"
+                  )}
+                  style={{ backgroundColor: color.hex }}
+                >
+                  {selectedColor === color.hex && (
+                    <Check className={cn("w-5 h-5", color.hex === '#FFFFFF' ? 'text-black' : 'text-white')} />
+                  )}
+                </button>
+              ))}
             </div>
           </div>
         </CardContent>

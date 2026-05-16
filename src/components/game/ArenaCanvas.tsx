@@ -96,6 +96,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     if (dist <= DASH_RADIUS_PX) {
       setTargetDashPos(worldPos);
+    } else {
+      const angle = Math.atan2(dy, dx);
+      setTargetDashPos({
+        x: playerRef.current.x + Math.cos(angle) * DASH_RADIUS_PX,
+        y: playerRef.current.y + Math.sin(angle) * DASH_RADIUS_PX
+      });
     }
   }, [screenToWorld]);
 
@@ -352,11 +358,11 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
       remotes.forEach(p => {
         if (p.hp > 0) {
-          drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp);
+          drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp, p.color);
         }
       });
 
-      drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp);
+      drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color);
 
       // Damage Indicators
       indicatorsRef.current.forEach(ind => {
@@ -374,9 +380,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.restore();
     };
 
-    const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number) => {
+    const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number, color?: string) => {
       const radius = 22;
-      const primaryColor = isLocal ? '#FFEB3B' : '#FF5252';
+      const primaryColor = color || (isLocal ? '#FFEB3B' : '#FF5252');
       
       // Blob Body
       ctx.beginPath();

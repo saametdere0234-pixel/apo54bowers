@@ -20,7 +20,7 @@ export const ArcaneArena: React.FC = () => {
   const [showScoreboard, setShowScoreboard] = useState(false);
   const [showHitFlash, setShowHitFlash] = useState(false);
 
-  const handleJoin = (nickname: string) => {
+  const handleJoin = (nickname: string, color: string) => {
     const id = Math.random().toString(36).substr(2, 9);
     setLocalPlayer({
       id,
@@ -31,7 +31,8 @@ export const ArcaneArena: React.FC = () => {
       ammo: PLAYER_MAX_AMMO,
       isReloading: false,
       lastUpdated: Date.now(),
-      angle: 0
+      angle: 0,
+      color
     });
 
     setRemotePlayers([
@@ -44,7 +45,8 @@ export const ArcaneArena: React.FC = () => {
         ammo: PLAYER_MAX_AMMO,
         isReloading: false,
         lastUpdated: Date.now(),
-        angle: 0
+        angle: 0,
+        color: '#FF5252'
       },
       {
         id: 'dummy2',
@@ -55,7 +57,8 @@ export const ArcaneArena: React.FC = () => {
         ammo: PLAYER_MAX_AMMO,
         isReloading: false,
         lastUpdated: Date.now(),
-        angle: 0
+        angle: 0,
+        color: '#9C27B0'
       }
     ]);
 

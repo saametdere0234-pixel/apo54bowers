@@ -8,6 +8,7 @@ export interface PlayerState {
   isReloading: boolean;
   lastUpdated: number;
   angle: number; // View angle in radians
+  color?: string; // Hex color for the player
 }
 
 export interface Projectile {
