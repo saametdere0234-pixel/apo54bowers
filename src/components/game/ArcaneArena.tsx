@@ -16,6 +16,7 @@ export const ArcaneArena: React.FC = () => {
   const [localPlayer, setLocalPlayer] = useState<PlayerState | null>(null);
   const [remotePlayers, setRemotePlayers] = useState<PlayerState[]>([]);
   const [reloadStartTime, setReloadStartTime] = useState(0);
+  const [showScoreboard, setShowScoreboard] = useState(false);
 
   const handleJoin = (nickname: string) => {
     const id = Math.random().toString(36).substr(2, 9);
@@ -38,7 +39,6 @@ export const ArcaneArena: React.FC = () => {
       if (!prev) return null;
       const newState = { ...prev, ...update, lastUpdated: Date.now() };
       
-      // Tracking reload progress for HUD
       if (update.isReloading === true) {
         setReloadStartTime(Date.now());
       } else if (update.isReloading === false) {
@@ -49,25 +49,53 @@ export const ArcaneArena: React.FC = () => {
     });
   }, []);
 
-  // Simulate remote players for visual effect in this demo environment
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        setShowScoreboard(true);
+      }
+    };
+    const handleKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') {
+        setShowScoreboard(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
+  }, []);
+
   useEffect(() => {
     if (!gameStarted) return;
-    
-    // In a real implementation, we would listen to Firebase collection here
-    // const unsubscribe = onSnapshot(collection(db, 'players'), (snapshot) => { ... });
     
     const mockInterval = setInterval(() => {
       setRemotePlayers([
         {
           id: 'dummy1',
           nickname: 'ShadowBane',
-          x: 100 * Math.sin(Date.now() / 1000),
-          y: 100 * Math.cos(Date.now() / 1000),
-          hp: 10,
+          x: 150 * Math.sin(Date.now() / 1500),
+          y: 150 * Math.cos(Date.now() / 1500),
+          hp: 8,
           ammo: 3,
           isReloading: false,
           lastUpdated: Date.now(),
           angle: Math.sin(Date.now() / 2000) * Math.PI
+        },
+        {
+          id: 'dummy2',
+          nickname: 'VoidReaper',
+          x: -120 * Math.cos(Date.now() / 1800),
+          y: 80 * Math.sin(Date.now() / 1200),
+          hp: 4,
+          ammo: 1,
+          isReloading: true,
+          lastUpdated: Date.now(),
+          angle: Math.PI / 4
         }
       ]);
     }, 100);
@@ -85,25 +113,30 @@ export const ArcaneArena: React.FC = () => {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-background">
+      <div className="arcane-scanline" />
+      
       <ArenaCanvas 
         localPlayer={localPlayer} 
         remotePlayers={remotePlayers} 
         onPlayerUpdate={updateLocalPlayer} 
       />
+      
       <HUD 
         player={localPlayer} 
+        remotePlayers={remotePlayers}
         reloadProgress={reloadProgress}
+        showScoreboard={showScoreboard}
       />
       
-      {/* Decorative Overlays */}
-      <div className="absolute top-8 left-8 p-4 border-l-2 border-primary/40 bg-card/40 backdrop-blur-md">
+      {/* HUD Accents */}
+      <div className="absolute top-8 left-8 p-4 border-l-2 border-primary/40 bg-card/40 backdrop-blur-md pointer-events-none">
         <h1 className="text-xl font-black tracking-tighter text-primary">ARCANE ARENA</h1>
-        <p className="text-[10px] text-muted-foreground uppercase tracking-widest">Alpha 0.1.0 // Sector 7G</p>
+        <p className="text-[10px] text-muted-foreground uppercase tracking-widest">Protocol v4.2 // Sector Echo</p>
       </div>
 
-      <div className="absolute top-8 right-8 text-right p-4 border-r-2 border-secondary/40 bg-card/40 backdrop-blur-md">
-        <div className="text-sm font-bold text-secondary">LIVE SESSION</div>
-        <div className="text-[10px] text-muted-foreground font-mono">MS: 24 | FPS: 60</div>
+      <div className="absolute top-8 right-8 text-right p-4 border-r-2 border-secondary/40 bg-card/40 backdrop-blur-md pointer-events-none">
+        <div className="text-sm font-bold text-secondary">CONNECTED</div>
+        <div className="text-[10px] text-muted-foreground font-mono">LATENCY: 12ms</div>
       </div>
     </div>
   );
