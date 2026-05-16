@@ -1,3 +1,9 @@
+import { ArcaneArena } from '@/components/game/ArcaneArena';
+
 export default function Home() {
-  return <></>;
+  return (
+    <main className="w-full h-screen">
+      <ArcaneArena />
+    </main>
+  );
 }
