@@ -57,7 +57,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
               <Gamepad2 className={cn("w-16 h-16", selectedColor === '#FFFFFF' ? 'text-black' : 'text-white')} />
             </div>
           </div>
-          <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">ARCANE ARENA</CardTitle>
+          <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">APO54BOWERS</CardTitle>
           <CardDescription className="text-muted-foreground mt-2 font-bold uppercase tracking-widest text-xs">
             Enter the arena and battle!
           </CardDescription>

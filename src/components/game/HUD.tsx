@@ -1,7 +1,7 @@
 "use client";
 
 import React from 'react';
-import { Heart, Zap, Loader2, Users } from 'lucide-react';
+import { Heart, Zap, Loader2 } from 'lucide-react';
 import { PlayerState, PLAYER_MAX_HP, PLAYER_MAX_AMMO } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
 
@@ -22,7 +22,12 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
         {/* Local Player Info */}
         <div className="hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-2xl font-black tracking-tight text-primary-foreground uppercase">{player.nickname}</span>
+            <span 
+              className="text-2xl font-black tracking-tight uppercase"
+              style={{ color: player.color }}
+            >
+              {player.nickname}
+            </span>
           </div>
           
           <div className="space-y-1">
@@ -32,8 +37,11 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
             </div>
             <div className="h-4 w-full bg-muted cartoon-border overflow-hidden rounded-full">
                <div 
-                className="h-full bg-destructive transition-all duration-300"
-                style={{ width: `${(Math.max(0, player.hp) / PLAYER_MAX_HP) * 100}%` }}
+                className="h-full transition-all duration-300"
+                style={{ 
+                  width: `${(Math.max(0, player.hp) / PLAYER_MAX_HP) * 100}%`,
+                  backgroundColor: player.color 
+                }}
                />
             </div>
           </div>
@@ -87,11 +95,13 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
               return (
                 <div key={p.id} className="space-y-2">
                   <div className="flex justify-between items-center">
-                    <span className={cn(
-                      "text-sm font-black uppercase tracking-wide",
-                      p.id === player.id ? 'text-secondary' : 'text-foreground',
-                      isDead && "line-through opacity-40 decoration-4 decoration-destructive"
-                    )}>
+                    <span 
+                      className={cn(
+                        "text-sm font-black uppercase tracking-wide",
+                        isDead && "line-through opacity-40 decoration-4 decoration-destructive"
+                      )}
+                      style={{ color: !isDead ? p.color : undefined }}
+                    >
                       {p.nickname} {p.id === player.id && "⭐"}
                     </span>
                     {!isDead && <span className="text-xs font-black">{p.hp} HP</span>}
@@ -99,11 +109,11 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadProgress,
                   {!isDead && (
                     <div className="h-3 w-full bg-muted cartoon-border rounded-full overflow-hidden">
                       <div 
-                        className={cn(
-                          "h-full transition-all duration-500",
-                          p.id === player.id ? 'bg-secondary' : 'bg-accent'
-                        )} 
-                        style={{ width: `${(p.hp / PLAYER_MAX_HP) * 100}%` }}
+                        className="h-full transition-all duration-500"
+                        style={{ 
+                          width: `${(p.hp / PLAYER_MAX_HP) * 100}%`,
+                          backgroundColor: p.color
+                        }}
                       />
                     </div>
                   )}
