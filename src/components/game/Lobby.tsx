@@ -4,8 +4,7 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
-import { Sparkles, Loader2, Gamepad2, Check } from 'lucide-react';
-import { generateNickname } from '@/ai/flows/generate-nickname-flow';
+import { Gamepad2, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface LobbyProps {
@@ -25,19 +24,6 @@ const COLORS = [
 export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   const [nickname, setNickname] = useState('');
   const [selectedColor, setSelectedColor] = useState(COLORS[4].hex); // Default to blue
-  const [isGenerating, setIsGenerating] = useState(false);
-
-  const handleGenerateNickname = async () => {
-    setIsGenerating(true);
-    try {
-      const result = await generateNickname({});
-      setNickname(result.nickname);
-    } catch (error) {
-      console.error('Failed to generate nickname', error);
-    } finally {
-      setIsGenerating(false);
-    }
-  };
 
   const handleJoin = () => {
     if (nickname.trim()) {
@@ -65,23 +51,12 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
         <CardContent className="space-y-6 px-8">
           <div className="space-y-3">
             <label className="text-sm font-black text-black uppercase tracking-widest ml-1">Warrior Nickname</label>
-            <div className="flex gap-3">
-              <Input 
-                placeholder="Type your name..." 
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-                className="cartoon-border h-14 text-xl font-bold bg-muted/50 rounded-2xl"
-              />
-              <Button 
-                variant="outline" 
-                size="icon" 
-                className="h-14 w-14 cartoon-border hover:bg-primary transition-colors rounded-2xl"
-                onClick={handleGenerateNickname}
-                disabled={isGenerating}
-              >
-                {isGenerating ? <Loader2 className="animate-spin" /> : <Sparkles className="text-black w-6 h-6" />}
-              </Button>
-            </div>
+            <Input 
+              placeholder="Type your name..." 
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+              className="cartoon-border h-14 text-xl font-bold bg-muted/50 rounded-2xl"
+            />
           </div>
 
           <div className="space-y-3">
@@ -109,7 +84,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
           <Button 
             className="w-full h-16 text-2xl font-black bg-primary text-black hover:bg-primary/90 cartoon-border cartoon-shadow transition-all hover:scale-105 active:scale-95 uppercase italic"
             onClick={handleJoin}
-            disabled={!nickname.trim() || isGenerating}
+            disabled={!nickname.trim()}
           >
             LET'S PLAY!
           </Button>

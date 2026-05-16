@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Lobby } from './Lobby';
 import { ArenaCanvas } from './ArenaCanvas';
 import { HUD } from './HUD';
@@ -19,10 +19,13 @@ export const ArcaneArena: React.FC = () => {
   const [reloadStartTime, setReloadStartTime] = useState(0);
   const [showScoreboard, setShowScoreboard] = useState(false);
   const [showHitFlash, setShowHitFlash] = useState(false);
+  const [showDamageFlash, setShowDamageFlash] = useState(false);
+  
+  const lastHpRef = useRef<number>(PLAYER_MAX_HP);
 
   const handleJoin = (nickname: string, color: string) => {
     const id = Math.random().toString(36).substr(2, 9);
-    setLocalPlayer({
+    const initialPlayer = {
       id,
       nickname,
       x: 0,
@@ -33,7 +36,9 @@ export const ArcaneArena: React.FC = () => {
       lastUpdated: Date.now(),
       angle: 0,
       color
-    });
+    };
+    setLocalPlayer(initialPlayer);
+    lastHpRef.current = initialPlayer.hp;
 
     setRemotePlayers([
       {
@@ -76,6 +81,13 @@ export const ArcaneArena: React.FC = () => {
         setReloadStartTime(0);
       }
 
+      // Detect damage for full screen flash
+      if (newState.hp < lastHpRef.current) {
+        setShowDamageFlash(true);
+        setTimeout(() => setShowDamageFlash(false), 200);
+      }
+      lastHpRef.current = newState.hp;
+
       return newState;
     });
   }, []);
@@ -89,7 +101,7 @@ export const ArcaneArena: React.FC = () => {
       return rp;
     }));
 
-    // Trigger hit flash
+    // Trigger hit flash (edges)
     setShowHitFlash(true);
     setTimeout(() => setShowHitFlash(false), 150);
   }, []);
@@ -140,6 +152,20 @@ export const ArcaneArena: React.FC = () => {
           };
         }
       }));
+
+      // Occasionally simulate the player taking damage (every ~10 seconds)
+      if (Math.random() < 0.01) {
+        setLocalPlayer(prev => {
+          if (!prev) return null;
+          const newHp = Math.max(0, prev.hp - 1);
+          if (newHp < lastHpRef.current) {
+            setShowDamageFlash(true);
+            setTimeout(() => setShowDamageFlash(false), 200);
+          }
+          lastHpRef.current = newHp;
+          return { ...prev, hp: newHp };
+        });
+      }
     }, 100);
 
     return () => clearInterval(mockInterval);
@@ -157,10 +183,16 @@ export const ArcaneArena: React.FC = () => {
     <div className="relative w-screen h-screen overflow-hidden bg-background">
       <div className="arcane-scanline" />
       
-      {/* Hit Flash Vignette */}
+      {/* Hit Flash Vignette (when damaging others) */}
       <div className={cn(
         "fixed inset-0 pointer-events-none z-50 transition-opacity duration-150 shadow-[inset_0_0_100px_rgba(239,68,68,0.5)]",
         showHitFlash ? "opacity-100" : "opacity-0"
+      )} />
+
+      {/* Damage Flash Full Overlay (when taking damage) */}
+      <div className={cn(
+        "fixed inset-0 pointer-events-none z-[60] transition-opacity duration-200 bg-destructive/20",
+        showDamageFlash ? "opacity-100" : "opacity-0"
       )} />
       
       <ArenaCanvas 
