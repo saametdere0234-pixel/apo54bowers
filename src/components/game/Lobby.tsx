@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
-import { Sparkles, Sword, Loader2 } from 'lucide-react';
+import { Sparkles, Sword, Loader2, Gamepad2 } from 'lucide-react';
 import { generateNickname } from '@/ai/flows/generate-nickname-flow';
 
 interface LobbyProps {
@@ -34,69 +34,78 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-[radial-gradient(circle_at_center,_var(--tw-gradient-stops))] from-card to-background">
-      <Card className="w-full max-w-md border-primary/20 neon-border bg-card/80 backdrop-blur-lg">
-        <CardHeader className="text-center">
-          <div className="flex justify-center mb-4">
-            <div className="p-4 rounded-full bg-primary/10 border border-primary/20">
-              <Sword className="w-10 h-10 text-primary animate-pulse" />
+    <div className="min-h-screen flex items-center justify-center p-6 bg-[#E1F5FE] pattern-dots">
+      <Card className="w-full max-w-md cartoon-border cartoon-shadow bg-white animate-in zoom-in-95 duration-500">
+        <CardHeader className="text-center pt-8">
+          <div className="flex justify-center mb-6">
+            <div className="p-6 rounded-3xl bg-primary cartoon-border rotate-3 hover:-rotate-3 transition-transform duration-300">
+              <Gamepad2 className="w-16 h-16 text-black" />
             </div>
           </div>
-          <CardTitle className="text-4xl font-black tracking-tighter text-primary">ARCANE ARENA</CardTitle>
-          <CardDescription className="text-muted-foreground mt-2">
-            The circular battleground awaits your arrival.
+          <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">ARCANE ARENA</CardTitle>
+          <CardDescription className="text-muted-foreground mt-2 font-bold uppercase tracking-widest text-xs">
+            Join the fun and battle your friends!
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-6">
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground/70 uppercase tracking-widest ml-1">Warrior Nickname</label>
-            <div className="flex gap-2">
+        <CardContent className="space-y-8 px-8">
+          <div className="space-y-3">
+            <label className="text-sm font-black text-black uppercase tracking-widest ml-1">Warrior Nickname</label>
+            <div className="flex gap-3">
               <Input 
-                placeholder="Enter your name..." 
+                placeholder="Type your name..." 
                 value={nickname}
                 onChange={(e) => setNickname(e.target.value)}
-                className="bg-background/50 border-border focus:ring-primary text-lg h-12"
+                className="cartoon-border h-14 text-xl font-bold bg-muted/50 rounded-2xl"
               />
               <Button 
                 variant="outline" 
                 size="icon" 
-                className="h-12 w-12 border-primary/30 hover:bg-primary/10"
+                className="h-14 w-14 cartoon-border hover:bg-primary transition-colors rounded-2xl"
                 onClick={handleGenerateNickname}
                 disabled={isGenerating}
               >
-                {isGenerating ? <Loader2 className="animate-spin" /> : <Sparkles className="text-primary w-5 h-5" />}
+                {isGenerating ? <Loader2 className="animate-spin" /> : <Sparkles className="text-black w-6 h-6" />}
               </Button>
             </div>
           </div>
 
-          <div className="bg-primary/5 p-4 rounded-lg border border-primary/10">
-            <h4 className="text-xs font-bold uppercase tracking-widest text-primary mb-2">How to Play</h4>
-            <ul className="text-sm text-foreground/80 space-y-2">
-              <li className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                <span><strong className="text-primary">Right-Click:</strong> Dash to point (inside the ring)</span>
+          <div className="bg-secondary/10 p-5 rounded-3xl border-4 border-dashed border-secondary/30">
+            <h4 className="text-sm font-black uppercase tracking-widest text-secondary mb-4 flex items-center gap-2">
+              <Sword className="w-4 h-4" /> BATTLE GUIDE
+            </h4>
+            <ul className="text-sm font-bold text-black/80 space-y-3">
+              <li className="flex items-center gap-3">
+                <div className="w-3 h-3 rounded-full bg-secondary border-2 border-black" />
+                <span><strong className="text-secondary">Right-Click:</strong> Dash to point</span>
               </li>
-              <li className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                <span><strong className="text-primary">Left-Click:</strong> Fire magical arrow</span>
+              <li className="flex items-center gap-3">
+                <div className="w-3 h-3 rounded-full bg-secondary border-2 border-black" />
+                <span><strong className="text-secondary">Left-Click:</strong> Throw magic stars</span>
               </li>
-              <li className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                <span><strong className="text-primary">R:</strong> Manual reload</span>
+              <li className="flex items-center gap-3">
+                <div className="w-3 h-3 rounded-full bg-secondary border-2 border-black" />
+                <span><strong className="text-secondary">R:</strong> Refill magic ammo</span>
               </li>
             </ul>
           </div>
         </CardContent>
-        <CardFooter>
+        <CardFooter className="pb-10 px-8">
           <Button 
-            className="w-full h-14 text-xl font-bold bg-primary text-primary-foreground hover:bg-primary/90 shadow-[0_0_20px_hsl(var(--primary)/0.4)] transition-all hover:scale-[1.02]"
+            className="w-full h-16 text-2xl font-black bg-primary text-black hover:bg-primary/90 cartoon-border cartoon-shadow transition-all hover:scale-105 active:scale-95 uppercase italic"
             onClick={handleJoin}
             disabled={!nickname.trim() || isGenerating}
           >
-            ENTER THE ARENA
+            LET'S PLAY!
           </Button>
         </CardFooter>
       </Card>
+      
+      <style jsx>{`
+        .pattern-dots {
+          background-image: radial-gradient(#B3E5FC 2px, transparent 2px);
+          background-size: 30px 30px;
+        }
+      `}</style>
     </div>
   );
 };

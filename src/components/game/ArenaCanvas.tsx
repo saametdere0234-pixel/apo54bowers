@@ -46,9 +46,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const isAimingRef = useRef(false);
   const aimAngleRef = useRef(0);
 
-  // Follow camera offset
-  const [cameraOffset, setCameraOffset] = useState({ x: 0, y: 0 });
-
   useEffect(() => {
     playerRef.current = localPlayer;
   }, [localPlayer]);
@@ -75,7 +72,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const centerX = rect.width / 2;
     const centerY = rect.height / 2;
     
-    // Adjust for camera movement (follow player)
     return {
       x: (screenX - rect.left) - centerX + playerRef.current.x,
       y: (screenY - rect.top) - centerY + playerRef.current.y
@@ -85,7 +81,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     const worldPos = screenToWorld(e.clientX, e.clientY);
-
     const dx = worldPos.x - playerRef.current.x;
     const dy = worldPos.y - playerRef.current.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -98,7 +93,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return;
     const player = playerRef.current;
-    
     if (player.ammo <= 0 || player.isReloading) return;
     
     const now = Date.now();
@@ -131,7 +125,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     projectilesRef.current.push(newProjectile);
     setLastShotTime(now);
-    
     const newAmmo = player.ammo - 1;
     onPlayerUpdate({ ammo: newAmmo, angle });
 
@@ -192,8 +185,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           const newX = player.x + dx * Math.min(ratio, 1);
           const newY = player.y + dy * Math.min(ratio, 1);
           
-          const arenaDist = Math.sqrt(newX * newX + newY * newY);
-          if (arenaDist < ARENA_RADIUS_PX) {
+          if (Math.sqrt(newX * newX + newY * newY) < ARENA_RADIUS_PX) {
              onPlayerUpdate({ x: newX, y: newY });
           } else {
              setTargetDashPos(null);
@@ -223,14 +215,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           return { ...p, active: false };
         }
 
-        // Hit Detection
         let isHit = false;
         remotePlayersRef.current.forEach(rp => {
           if (isHit || rp.hp <= 0) return;
           const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
           if (distToEnemy < PLAYER_COLLISION_RADIUS) {
             isHit = true;
-            // Double damage check: is the enemy within the shooter's dash resonance range?
             const distToShooter = Math.sqrt(Math.pow(player.x - rp.x, 2) + Math.pow(player.y - rp.y, 2));
             const damage = distToShooter <= DASH_RADIUS_PX ? 2 : 1;
             onEnemyHit(rp.id, damage);
@@ -238,7 +228,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         });
 
         if (isHit) return { ...p, active: false };
-
         return { ...p, x: nextX, y: nextY, distanceTraveled: newDist };
       }).filter(p => p.active);
 
@@ -269,94 +258,78 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
-      // Camera Follow: Translate world to be centered on player
       ctx.translate(centerX - player.x, centerY - player.y);
 
-      // Arena Floor
+      // Arena Floor (Cartoon Grass/Playground)
       ctx.beginPath();
       ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
-      ctx.fillStyle = '#120a12';
+      ctx.fillStyle = '#C8E6C9';
       ctx.fill();
-      
-      // Radial glow on arena edge
-      const gradient = ctx.createRadialGradient(0, 0, ARENA_RADIUS_PX * 0.8, 0, 0, ARENA_RADIUS_PX);
-      gradient.addColorStop(0, 'rgba(251, 161, 255, 0)');
-      gradient.addColorStop(1, 'rgba(251, 161, 255, 0.15)');
-      ctx.fillStyle = gradient;
-      ctx.fill();
+      ctx.strokeStyle = '#2E7D32';
+      ctx.lineWidth = 10;
+      ctx.stroke();
 
-      // Grid Lines
-      ctx.strokeStyle = 'rgba(251, 161, 255, 0.04)';
-      ctx.lineWidth = 1;
-      const gridSize = 60;
-      for (let i = -ARENA_RADIUS_PX; i <= ARENA_RADIUS_PX; i += gridSize) {
-        ctx.beginPath();
-        ctx.moveTo(i, -ARENA_RADIUS_PX);
-        ctx.lineTo(i, ARENA_RADIUS_PX);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(-ARENA_RADIUS_PX, i);
-        ctx.lineTo(ARENA_RADIUS_PX, i);
-        ctx.stroke();
+      // Fun Polka Dot Grid
+      ctx.fillStyle = 'rgba(46, 125, 50, 0.1)';
+      const dotSpacing = 80;
+      for (let x = -ARENA_RADIUS_PX; x <= ARENA_RADIUS_PX; x += dotSpacing) {
+        for (let y = -ARENA_RADIUS_PX; y <= ARENA_RADIUS_PX; y += dotSpacing) {
+          if (Math.sqrt(x * x + y * y) < ARENA_RADIUS_PX - 20) {
+            ctx.beginPath();
+            ctx.arc(x, y, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
 
-      // Arena Boundary
-      ctx.beginPath();
-      ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
-      ctx.strokeStyle = '#FBA1FF';
-      ctx.lineWidth = 2;
-      ctx.shadowBlur = 15;
-      ctx.shadowColor = '#FBA1FF';
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-
-      // Trajectory
+      // Aim Trajectory (Cartoon style)
       if (isAimingRef.current) {
         ctx.beginPath();
-        ctx.setLineDash([8, 8]);
+        ctx.setLineDash([12, 12]);
         ctx.moveTo(player.x, player.y);
         ctx.lineTo(
           player.x + Math.cos(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX,
           player.y + Math.sin(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX
         );
-        ctx.strokeStyle = 'rgba(251, 161, 255, 0.5)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#FFC107';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
         ctx.stroke();
         ctx.setLineDash([]);
       }
 
-      // Dash Range / Resonance Circle
+      // Resonance Circle (Cartoon Bubbly Style)
       ctx.beginPath();
-      ctx.setLineDash([4, 12]);
+      ctx.setLineDash([10, 15]);
       ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(251, 161, 255, 0.4)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#FF4081';
+      ctx.lineWidth = 4;
       ctx.stroke();
       ctx.setLineDash([]);
       
-      // Label for resonance circle
-      ctx.font = '10px Space Grotesk';
-      ctx.fillStyle = 'rgba(251, 161, 255, 0.6)';
+      ctx.font = 'bold 12px Space Grotesk';
+      ctx.fillStyle = '#FF4081';
       ctx.textAlign = 'center';
-      ctx.fillText("RESONANCE ZONE (2X DAMAGE)", player.x, player.y - DASH_RADIUS_PX - 10);
+      ctx.fillText("POWER ZONE! (2X)", player.x, player.y - DASH_RADIUS_PX - 15);
 
-      // Projectiles
+      // Projectiles (Cartoon Stars/Bubbles)
       projectilesRef.current.forEach(p => {
+        ctx.save();
+        ctx.translate(p.x, p.y);
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.shadowBlur = 15;
-        ctx.shadowColor = '#FBA1FF';
+        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#FFEB3B';
         ctx.fill();
-        
-        // Trail
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.05, p.y - p.vy * 0.05);
-        ctx.strokeStyle = 'rgba(251, 161, 255, 0.6)';
+        ctx.strokeStyle = '#000000';
         ctx.lineWidth = 2;
         ctx.stroke();
-        ctx.shadowBlur = 0;
+        
+        // Shine
+        ctx.beginPath();
+        ctx.arc(-2, -2, 2, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.fill();
+        ctx.restore();
       });
 
       remotes.forEach(p => {
@@ -371,69 +344,68 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     };
 
     const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number) => {
-      const radius = 18;
-      const primaryColor = isLocal ? '#FBA1FF' : '#2C1AF2';
+      const radius = 22;
+      const primaryColor = isLocal ? '#FFEB3B' : '#FF5252';
       
-      // Outer Glow
-      ctx.shadowBlur = 25;
-      ctx.shadowColor = primaryColor;
-
-      // "Mana Core" shape (Hexagon-ish)
+      // Blob Body
       ctx.beginPath();
-      for (let i = 0; i < 6; i++) {
-        const a = (i * Math.PI * 2) / 6 + Date.now() / 1000;
-        const px = x + Math.cos(a) * radius;
-        const py = y + Math.sin(a) * radius;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = primaryColor;
       ctx.fill();
-      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 3;
+      ctx.stroke();
 
-      // Inner Diamond
-      ctx.beginPath();
-      for (let i = 0; i < 4; i++) {
-        const a = (i * Math.PI * 2) / 4 - Date.now() / 500;
-        const px = x + Math.cos(a) * (radius * 0.5);
-        const py = y + Math.sin(a) * (radius * 0.5);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
-
-      // Aim Indicator
+      // Eyes
+      const eyeOffset = 6;
+      const eyeRadius = 4;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
+      
+      // Right Eye
       ctx.beginPath();
-      ctx.moveTo(radius + 2, -4);
-      ctx.lineTo(radius + 14, 0);
-      ctx.lineTo(radius + 2, 4);
-      ctx.fillStyle = '#ffffff';
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = '#ffffff';
+      ctx.arc(radius - 8, -eyeOffset, eyeRadius, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
       ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(radius - 6, -eyeOffset, 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#000000';
+      ctx.fill();
+
+      // Left Eye
+      ctx.beginPath();
+      ctx.arc(radius - 8, eyeOffset, eyeRadius, 0, Math.PI * 2);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(radius - 6, eyeOffset, 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#000000';
+      ctx.fill();
+      
       ctx.restore();
 
-      // HP Bar (Stylized)
-      const hpBarW = 40;
-      const hpBarH = 4;
-      ctx.fillStyle = 'rgba(0,0,0,0.7)';
-      ctx.fillRect(x - hpBarW / 2, y - radius - 20, hpBarW, hpBarH);
+      // HP Bar (Cartoon Style)
+      const hpBarW = 50;
+      const hpBarH = 8;
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.roundRect(x - hpBarW / 2 - 2, y - radius - 25 - 2, hpBarW + 4, hpBarH + 4, 4);
+      ctx.fill();
       
+      ctx.fillStyle = '#4CAF50';
       const hpRatio = Math.max(0, hp / PLAYER_MAX_HP);
-      ctx.fillStyle = isLocal ? '#FBA1FF' : '#ff3333';
-      ctx.fillRect(x - hpBarW / 2, y - radius - 20, hpBarW * hpRatio, hpBarH);
+      ctx.beginPath();
+      ctx.roundRect(x - hpBarW / 2, y - radius - 25, hpBarW * hpRatio, hpBarH, 2);
+      ctx.fill();
       
       // Name
-      ctx.font = 'bold 10px Space Grotesk';
-      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 12px Space Grotesk';
+      ctx.fillStyle = '#000000';
       ctx.textAlign = 'center';
-      ctx.fillText(name.toUpperCase(), x, y - radius - 28);
+      ctx.fillText(name, x, y - radius - 35);
     };
 
     animationFrameId = requestAnimationFrame(update);
@@ -443,7 +415,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   return (
     <div 
       ref={containerRef}
-      className="relative w-full h-full bg-[#120a12] cursor-crosshair"
+      className="relative w-full h-full bg-[#E1F5FE] cursor-crosshair"
       onContextMenu={handleContextMenu}
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
