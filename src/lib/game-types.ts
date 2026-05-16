@@ -25,10 +25,6 @@ export const ARENA_RADIUS_METERS = 7.5; // 15m diameter
 export const PIXELS_PER_METER = 40;
 export const ARENA_RADIUS_PX = ARENA_RADIUS_METERS * PIXELS_PER_METER;
 
-// Inner "Critical" Circle for double damage (3.5m radius)
-export const INNER_CIRCLE_RADIUS_METERS = 3.5;
-export const INNER_CIRCLE_RADIUS_PX = INNER_CIRCLE_RADIUS_METERS * PIXELS_PER_METER;
-
 // Dash range adjusted to 2.5m radius (5m total diameter)
 export const DASH_RADIUS_METERS = 2.5; 
 export const DASH_RADIUS_PX = DASH_RADIUS_METERS * PIXELS_PER_METER;

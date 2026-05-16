@@ -5,7 +5,6 @@ import {
   PlayerState, 
   Projectile, 
   ARENA_RADIUS_PX, 
-  INNER_CIRCLE_RADIUS_PX,
   DASH_RADIUS_PX, 
   PLAYER_MAX_HP, 
   PLAYER_MAX_AMMO,
@@ -47,6 +46,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const isAimingRef = useRef(false);
   const aimAngleRef = useRef(0);
 
+  // Follow camera offset
+  const [cameraOffset, setCameraOffset] = useState({ x: 0, y: 0 });
+
   useEffect(() => {
     playerRef.current = localPlayer;
   }, [localPlayer]);
@@ -73,6 +75,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const centerX = rect.width / 2;
     const centerY = rect.height / 2;
     
+    // Adjust for camera movement (follow player)
     return {
       x: (screenX - rect.left) - centerX + playerRef.current.x,
       y: (screenY - rect.top) - centerY + playerRef.current.y
@@ -227,9 +230,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
           if (distToEnemy < PLAYER_COLLISION_RADIUS) {
             isHit = true;
-            // Double damage check: is the enemy inside the inner circle?
-            const enemyDistFromCenter = Math.sqrt(rp.x * rp.x + rp.y * rp.y);
-            const damage = enemyDistFromCenter <= INNER_CIRCLE_RADIUS_PX ? 2 : 1;
+            // Double damage check: is the enemy within the shooter's dash resonance range?
+            const distToShooter = Math.sqrt(Math.pow(player.x - rp.x, 2) + Math.pow(player.y - rp.y, 2));
+            const damage = distToShooter <= DASH_RADIUS_PX ? 2 : 1;
             onEnemyHit(rp.id, damage);
           }
         });
@@ -266,6 +269,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
+      // Camera Follow: Translate world to be centered on player
       ctx.translate(centerX - player.x, centerY - player.y);
 
       // Arena Floor
@@ -296,21 +300,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.stroke();
       }
 
-      // Inner Circle (Double Damage Zone)
-      ctx.beginPath();
-      ctx.arc(0, 0, INNER_CIRCLE_RADIUS_PX, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(251, 161, 255, 0.3)';
-      ctx.setLineDash([10, 10]);
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      ctx.setLineDash([]);
-      
-      // Label for inner circle
-      ctx.font = '10px Space Grotesk';
-      ctx.fillStyle = 'rgba(251, 161, 255, 0.4)';
-      ctx.textAlign = 'center';
-      ctx.fillText("CRITICAL RESONANCE ZONE (2X DAMAGE)", 0, -INNER_CIRCLE_RADIUS_PX - 10);
-
       // Arena Boundary
       ctx.beginPath();
       ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
@@ -336,13 +325,20 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.setLineDash([]);
       }
 
-      // Dash Range
+      // Dash Range / Resonance Circle
       ctx.beginPath();
       ctx.setLineDash([4, 12]);
       ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(251, 161, 255, 0.2)';
+      ctx.strokeStyle = 'rgba(251, 161, 255, 0.4)';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.setLineDash([]);
+      
+      // Label for resonance circle
+      ctx.font = '10px Space Grotesk';
+      ctx.fillStyle = 'rgba(251, 161, 255, 0.6)';
+      ctx.textAlign = 'center';
+      ctx.fillText("RESONANCE ZONE (2X DAMAGE)", player.x, player.y - DASH_RADIUS_PX - 10);
 
       // Projectiles
       projectilesRef.current.forEach(p => {
