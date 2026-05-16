@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
-import { Sparkles, Sword, Loader2, Gamepad2 } from 'lucide-react';
+import { Sparkles, Loader2, Gamepad2 } from 'lucide-react';
 import { generateNickname } from '@/ai/flows/generate-nickname-flow';
 
 interface LobbyProps {
@@ -44,7 +44,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
           </div>
           <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">ARCANE ARENA</CardTitle>
           <CardDescription className="text-muted-foreground mt-2 font-bold uppercase tracking-widest text-xs">
-            Join the fun and battle your friends!
+            Enter the arena and battle!
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-8 px-8">
@@ -67,26 +67,6 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                 {isGenerating ? <Loader2 className="animate-spin" /> : <Sparkles className="text-black w-6 h-6" />}
               </Button>
             </div>
-          </div>
-
-          <div className="bg-secondary/10 p-5 rounded-3xl border-4 border-dashed border-secondary/30">
-            <h4 className="text-sm font-black uppercase tracking-widest text-secondary mb-4 flex items-center gap-2">
-              <Sword className="w-4 h-4" /> BATTLE GUIDE
-            </h4>
-            <ul className="text-sm font-bold text-black/80 space-y-3">
-              <li className="flex items-center gap-3">
-                <div className="w-3 h-3 rounded-full bg-secondary border-2 border-black" />
-                <span><strong className="text-secondary">Right-Click:</strong> Dash to point</span>
-              </li>
-              <li className="flex items-center gap-3">
-                <div className="w-3 h-3 rounded-full bg-secondary border-2 border-black" />
-                <span><strong className="text-secondary">Left-Click:</strong> Throw magic stars</span>
-              </li>
-              <li className="flex items-center gap-3">
-                <div className="w-3 h-3 rounded-full bg-secondary border-2 border-black" />
-                <span><strong className="text-secondary">R:</strong> Refill magic ammo</span>
-              </li>
-            </ul>
           </div>
         </CardContent>
         <CardFooter className="pb-10 px-8">

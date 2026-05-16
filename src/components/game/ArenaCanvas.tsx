@@ -16,6 +16,14 @@ import {
   PLAYER_COLLISION_RADIUS
 } from '@/lib/game-types';
 
+interface DamageIndicator {
+  id: string;
+  x: number;
+  y: number;
+  value: number;
+  life: number; // 0 to 1
+}
+
 interface ArenaCanvasProps {
   localPlayer: PlayerState;
   remotePlayers: PlayerState[];
@@ -33,6 +41,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   
   const projectilesRef = useRef<Projectile[]>([]);
+  const indicatorsRef = useRef<DamageIndicator[]>([]);
   const [lastShotTime, setLastShotTime] = useState(0);
   const [reloadStartTime, setReloadStartTime] = useState(0);
   const [targetDashPos, setTargetDashPos] = useState<{x: number, y: number} | null>(null);
@@ -171,6 +180,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const player = playerRef.current;
       const targetDash = targetDashRef.current;
 
+      // Dash movement
       if (targetDash) {
         const dx = targetDash.x - player.x;
         const dy = targetDash.y - player.y;
@@ -193,12 +203,21 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
+      // Reloading
       if (player.isReloading) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
           onPlayerUpdate({ isReloading: false, ammo: PLAYER_MAX_AMMO });
         }
       }
 
+      // Indicators Update
+      indicatorsRef.current = indicatorsRef.current.map(ind => ({
+        ...ind,
+        y: ind.y - 40 * deltaTime, // Float up
+        life: ind.life - deltaTime * 1.5 // Fade out over ~0.6s
+      })).filter(ind => ind.life > 0);
+
+      // Projectiles Update
       projectilesRef.current = projectilesRef.current.map(p => {
         if (!p.active) return p;
         const dx = p.vx * deltaTime;
@@ -223,6 +242,16 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
             isHit = true;
             const distToShooter = Math.sqrt(Math.pow(player.x - rp.x, 2) + Math.pow(player.y - rp.y, 2));
             const damage = distToShooter <= DASH_RADIUS_PX ? 2 : 1;
+            
+            // Add damage indicator
+            indicatorsRef.current.push({
+              id: Math.random().toString(36).substr(2, 9),
+              x: rp.x,
+              y: rp.y - 30,
+              value: damage,
+              life: 1
+            });
+
             onEnemyHit(rp.id, damage);
           }
         });
@@ -260,7 +289,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.save();
       ctx.translate(centerX - player.x, centerY - player.y);
 
-      // Arena Floor (Cartoon Grass/Playground)
+      // Arena Floor
       ctx.beginPath();
       ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
       ctx.fillStyle = '#C8E6C9';
@@ -282,7 +311,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Aim Trajectory (Cartoon style)
+      // Aim Trajectory
       if (isAimingRef.current) {
         ctx.beginPath();
         ctx.setLineDash([12, 12]);
@@ -298,7 +327,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.setLineDash([]);
       }
 
-      // Resonance Circle (Cartoon Bubbly Style)
+      // Resonance Circle
       ctx.beginPath();
       ctx.setLineDash([10, 15]);
       ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
@@ -306,13 +335,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.lineWidth = 4;
       ctx.stroke();
       ctx.setLineDash([]);
-      
-      ctx.font = 'bold 12px Space Grotesk';
-      ctx.fillStyle = '#FF4081';
-      ctx.textAlign = 'center';
-      ctx.fillText("POWER ZONE! (2X)", player.x, player.y - DASH_RADIUS_PX - 15);
 
-      // Projectiles (Cartoon Stars/Bubbles)
+      // Projectiles
       projectilesRef.current.forEach(p => {
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -323,12 +347,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = 2;
         ctx.stroke();
-        
-        // Shine
-        ctx.beginPath();
-        ctx.arc(-2, -2, 2, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
-        ctx.fill();
         ctx.restore();
       });
 
@@ -339,6 +357,19 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       });
 
       drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp);
+
+      // Damage Indicators
+      indicatorsRef.current.forEach(ind => {
+        ctx.save();
+        ctx.font = `black ${24 + (1 - ind.life) * 10}px Space Grotesk`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = `rgba(255, 64, 129, ${ind.life})`;
+        ctx.strokeStyle = `rgba(0, 0, 0, ${ind.life})`;
+        ctx.lineWidth = 3;
+        ctx.strokeText(ind.value.toString(), ind.x, ind.y);
+        ctx.fillText(ind.value.toString(), ind.x, ind.y);
+        ctx.restore();
+      });
 
       ctx.restore();
     };
@@ -387,7 +418,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       
       ctx.restore();
 
-      // HP Bar (Cartoon Style)
+      // HP Bar
       const hpBarW = 50;
       const hpBarH = 8;
       ctx.fillStyle = '#000000';

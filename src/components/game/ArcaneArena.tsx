@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Lobby } from './Lobby';
 import { ArenaCanvas } from './ArenaCanvas';
 import { HUD } from './HUD';
@@ -10,6 +10,7 @@ import {
   PLAYER_MAX_AMMO,
   RELOAD_TIME_MS
 } from '@/lib/game-types';
+import { cn } from '@/lib/utils';
 
 export const ArcaneArena: React.FC = () => {
   const [gameStarted, setGameStarted] = useState(false);
@@ -17,6 +18,7 @@ export const ArcaneArena: React.FC = () => {
   const [remotePlayers, setRemotePlayers] = useState<PlayerState[]>([]);
   const [reloadStartTime, setReloadStartTime] = useState(0);
   const [showScoreboard, setShowScoreboard] = useState(false);
+  const [showHitFlash, setShowHitFlash] = useState(false);
 
   const handleJoin = (nickname: string) => {
     const id = Math.random().toString(36).substr(2, 9);
@@ -32,7 +34,6 @@ export const ArcaneArena: React.FC = () => {
       angle: 0
     });
 
-    // Initialize mock remote players with persistent HP
     setRemotePlayers([
       {
         id: 'dummy1',
@@ -84,6 +85,10 @@ export const ArcaneArena: React.FC = () => {
       }
       return rp;
     }));
+
+    // Trigger hit flash
+    setShowHitFlash(true);
+    setTimeout(() => setShowHitFlash(false), 150);
   }, []);
 
   useEffect(() => {
@@ -112,7 +117,7 @@ export const ArcaneArena: React.FC = () => {
     
     const mockInterval = setInterval(() => {
       setRemotePlayers(prev => prev.map(rp => {
-        if (rp.hp <= 0) return rp; // Don't move dead players
+        if (rp.hp <= 0) return rp;
         
         if (rp.id === 'dummy1') {
           return {
@@ -149,6 +154,12 @@ export const ArcaneArena: React.FC = () => {
     <div className="relative w-screen h-screen overflow-hidden bg-background">
       <div className="arcane-scanline" />
       
+      {/* Hit Flash Vignette */}
+      <div className={cn(
+        "fixed inset-0 pointer-events-none z-50 transition-opacity duration-150 shadow-[inset_0_0_100px_rgba(239,68,68,0.5)]",
+        showHitFlash ? "opacity-100" : "opacity-0"
+      )} />
+      
       <ArenaCanvas 
         localPlayer={localPlayer} 
         remotePlayers={remotePlayers} 
@@ -163,7 +174,6 @@ export const ArcaneArena: React.FC = () => {
         showScoreboard={showScoreboard}
       />
       
-      {/* HUD Accents */}
       <div className="absolute top-8 left-8 p-4 border-l-2 border-primary/40 bg-card/40 backdrop-blur-md pointer-events-none">
         <h1 className="text-xl font-black tracking-tighter text-primary">ARCANE ARENA</h1>
         <p className="text-[10px] text-muted-foreground uppercase tracking-widest">Protocol v4.2 // Sector Echo</p>
