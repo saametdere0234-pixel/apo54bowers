@@ -5,7 +5,7 @@ import React from 'react';
 import { PlayerState, RoomData } from '@/lib/game-types';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
-import { Shield, Swords, ArrowRightLeft, User, Loader2 } from 'lucide-react';
+import { Shield, Swords, ArrowRightLeft, User, Loader2, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface PreGameLobbyProps {
