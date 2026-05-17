@@ -48,7 +48,6 @@ export const ArcaneArena: React.FC = () => {
   const [showDamageFlash, setShowDamageFlash] = useState(false);
   
   const lastHpRef = useRef<number>(PLAYER_MAX_HP);
-  const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const lastSyncTimeRef = useRef<number>(0);
 
   const { data: rooms } = useDbList<RoomData>('rooms');
@@ -163,7 +162,6 @@ export const ArcaneArena: React.FC = () => {
       let winner: string | null = null;
       let isDraw = false;
 
-      // Check time out
       const timeRemaining = (currentRoom.roundStartTime || 0) + ROUND_DURATION_MS - Date.now();
       if (timeRemaining <= 0) {
         isDraw = true;
@@ -198,7 +196,6 @@ export const ArcaneArena: React.FC = () => {
             room.lastWinner = winner;
           }
 
-          // Check Match Victory
           let matchWinner: string | null = null;
           if (room.draws >= DRAWS_TO_END) matchWinner = 'draw';
           else {
@@ -219,7 +216,6 @@ export const ArcaneArena: React.FC = () => {
           return room;
         });
 
-        // Reset round after 3 seconds if game isn't over
         setTimeout(() => {
           const resetRef = ref(db, `rooms/${currentRoomId}`);
           runTransaction(resetRef, (room) => {
@@ -229,7 +225,6 @@ export const ArcaneArena: React.FC = () => {
             room.startTime = Date.now() + 3000;
             room.roundStartTime = Date.now() + 3000;
             
-            // Reset player states
             if (room.players) {
               Object.keys(room.players).forEach(id => {
                 room.players[id].hp = PLAYER_MAX_HP;
@@ -246,7 +241,6 @@ export const ArcaneArena: React.FC = () => {
     return () => clearInterval(interval);
   }, [currentRoom?.status, currentRoomId, user?.uid, localPlayer, remotePlayers, db, currentRoom?.roundStartTime, currentRoom?.hostId]);
 
-  // Handle dynamic distance-maximizing spawn positioning
   useEffect(() => {
     if (currentRoom?.status === 'playing' && localPlayer && currentRoom.startTime) {
       const remaining = currentRoom.startTime - Date.now();
@@ -288,7 +282,6 @@ export const ArcaneArena: React.FC = () => {
 
       const playerIds = Object.keys(val);
       
-      // Host Migration & Reset Logic
       if (playerIds.length === 1 && currentRoom) {
         const lonePlayerId = playerIds[0];
         const roomRef = ref(db, `rooms/${currentRoomId}`);
@@ -311,7 +304,6 @@ export const ArcaneArena: React.FC = () => {
       }
 
       const others: PlayerState[] = [];
-      const now = Date.now();
       
       Object.keys(val).forEach(id => {
         const data = val[id] as PlayerState;
@@ -319,7 +311,6 @@ export const ArcaneArena: React.FC = () => {
           setLocalPlayer(prev => {
             if (!prev) return data;
             
-            // Only update essential state properties to avoid re-rendering entire UI on every coordinate change
             const essentialChanged = 
               prev.hp !== data.hp || 
               prev.team !== data.team || 
@@ -331,7 +322,6 @@ export const ArcaneArena: React.FC = () => {
                 setShowDamageFlash(true);
                 setTimeout(() => setShowDamageFlash(false), 200);
               }
-              // Keep non-visual properties synced
               return { 
                 ...prev, 
                 hp: data.hp, 
@@ -348,7 +338,6 @@ export const ArcaneArena: React.FC = () => {
         }
       });
       
-      // Update remote players state
       setRemotePlayers(others);
     });
 
@@ -367,9 +356,11 @@ export const ArcaneArena: React.FC = () => {
         setReloadStartTime(0);
       }
 
-      // Throttle database writes to ~30Hz
+      // Sync logic
       const now = Date.now();
-      if (now - lastSyncTimeRef.current > 33) {
+      const isCritical = updateData.isReloading !== undefined || updateData.hp !== undefined || updateData.ammo !== undefined;
+      
+      if (isCritical || (now - lastSyncTimeRef.current > 33)) {
         if (currentRoomId) {
           const playerRef = ref(db, `rooms/${currentRoomId}/players/${prev.id}`);
           update(playerRef, { 

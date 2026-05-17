@@ -62,7 +62,6 @@ interface ArenaCanvasProps {
 
 const lerp = (start: number, end: number, t: number) => start + (end - start) * t;
 
-// Smooth out angle wrapping for lerp
 const lerpAngle = (start: number, end: number, t: number) => {
   const diff = ((end - start + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
   return start + diff * t;
@@ -91,7 +90,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const particlesRef = useRef<Particle[]>([]);
   const playerDeathHandledRef = useRef<Record<string, boolean>>({});
   
-  // High performance visual state refs
   const renderLocalPlayerRef = useRef<InterpolatedPlayer>({
     id: localPlayer.id,
     x: localPlayer.x,
@@ -117,8 +115,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
   useEffect(() => {
     playerStateRef.current = localPlayer;
-    // Keep internal logical state consistent with visual state
-    // but only if the jump is significant (e.g. initial spawn or death reset)
     const dx = localPlayer.x - renderLocalPlayerRef.current.x;
     const dy = localPlayer.y - renderLocalPlayerRef.current.y;
     if (Math.sqrt(dx * dx + dy * dy) > 100) {
@@ -129,7 +125,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
   useEffect(() => {
     remotePlayersStateRef.current = remotePlayers;
-    // Update target positions for interpolation
     remotePlayers.forEach(p => {
       remoteTargetsRef.current[p.id] = p;
       if (!interpolatedRemotesRef.current[p.id]) {
@@ -296,13 +291,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     });
 
     const newAmmo = player.ammo - 1;
-    onPlayerUpdate({ ammo: newAmmo, angle });
-
-    // Automatic reload when ammo hits zero
+    const updates: Partial<PlayerState> = { ammo: newAmmo, angle };
+    
+    // Automatic reload
     if (newAmmo === 0) {
-      onPlayerUpdate({ isReloading: true });
+      updates.isReloading = true;
     }
 
+    onPlayerUpdate(updates);
     setIsAiming(false);
   }, [onShoot, onPlayerUpdate, isLocked]);
 
@@ -342,7 +338,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const player = playerStateRef.current;
       const allPlayersState = [playerStateRef.current, ...remotePlayersStateRef.current];
 
-      // Handle death effects
       allPlayersState.forEach(p => {
         if (p.hp <= 0 && !playerDeathHandledRef.current[p.id]) {
           playerDeathHandledRef.current[p.id] = true;
@@ -352,7 +347,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       });
 
-      // Update Local Player visuals (Optimistic UI)
       if (!isLocked()) {
         const targetDash = targetDashRef.current;
         if (targetDash && player.hp > 0) {
@@ -391,12 +385,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Interpolate Remote Players
       remotePlayersStateRef.current.forEach(p => {
         const target = remoteTargetsRef.current[p.id];
         const current = interpolatedRemotesRef.current[p.id];
         if (target && current) {
-          // Adjust lerp factor based on frame rate (approx 0.15 at 60fps)
           const t = 1 - Math.pow(0.001, deltaTime); 
           current.x = lerp(current.x, target.x, t);
           current.y = lerp(current.y, target.y, t);
@@ -404,21 +396,19 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       });
 
-      // Reloading sync
+      // Local Reload Check
       if (player.isReloading && reloadStartTime > 0) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
           onPlayerUpdate({ isReloading: false, ammo: PLAYER_MAX_AMMO });
         }
       }
 
-      // HUD Indicators
       indicatorsRef.current = indicatorsRef.current.map(ind => ({
         ...ind,
         y: ind.y - 50 * deltaTime,
         life: ind.life - deltaTime * 1.5
       })).filter(ind => ind.life > 0);
 
-      // Particles
       particlesRef.current = particlesRef.current.map(p => ({
         ...p,
         x: p.x + p.vx * deltaTime,
@@ -427,7 +417,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         size: p.size * (1 + deltaTime * 0.2)
       })).filter(p => p.life > 0);
 
-      // Projectiles
       projectilesRef.current = projectilesRef.current.map(p => {
         if (!p.active) return p;
         const dx = p.vx * deltaTime;
@@ -496,7 +485,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.save();
       ctx.translate(centerX - localP.x, centerY - localP.y);
 
-      // Arena Circle
       ctx.beginPath();
       ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
       ctx.fillStyle = '#C8E6C9';
@@ -505,7 +493,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.lineWidth = 10;
       ctx.stroke();
 
-      // Floor Dots
       ctx.fillStyle = 'rgba(46, 125, 50, 0.1)';
       const dotSpacing = 80;
       for (let x = -ARENA_RADIUS_PX; x <= ARENA_RADIUS_PX; x += dotSpacing) {
@@ -518,7 +505,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Aim Line
       if (isAimingRef.current && localState.hp > 0 && !isLocked()) {
         ctx.beginPath();
         ctx.setLineDash([12, 12]);
@@ -534,7 +520,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.setLineDash([]);
       }
 
-      // Dash Range
       if (localState.hp > 0 && !isLocked()) {
         ctx.beginPath();
         ctx.setLineDash([10, 15]);
