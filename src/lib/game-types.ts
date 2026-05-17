@@ -71,12 +71,12 @@ export const RELOAD_TIME_MS = 1500;
 export const DASH_SPEED = 20 * PIXELS_PER_METER; // meters per second
 export const PLAYER_COLLISION_RADIUS = 20;
 
-export const ROUND_DURATION_MS = 30000;
+export const ROUND_DURATION_MS = 60000;
 export const WINS_TO_VICTORY = 3;
 export const DRAWS_TO_END = 3;
 
-// Absolute corners of the map (r * sin(45))
-const SPAWN_DIST = ARENA_RADIUS_PX * 0.707;
+// Spawn points moved inward (r * 0.55 instead of 0.707)
+const SPAWN_DIST = ARENA_RADIUS_PX * 0.55;
 export const SPAWN_POINTS = [
   { x: -SPAWN_DIST, y: -SPAWN_DIST }, // Top Left
   { x: SPAWN_DIST, y: SPAWN_DIST },   // Bottom Right

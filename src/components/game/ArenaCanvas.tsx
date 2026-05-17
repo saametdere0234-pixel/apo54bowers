@@ -343,12 +343,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
             let newX = player.x + dx * Math.min(ratio, 1);
             let newY = player.y + dy * Math.min(ratio, 1);
             
-            // Map Glitch Fix: Bound position strictly
+            // Map Glitch Fix: Bound position strictly with player radius buffer
             const d = Math.sqrt(newX * newX + newY * newY);
-            if (d >= ARENA_RADIUS_PX) {
+            if (d >= ARENA_RADIUS_PX - 22) {
               const a = Math.atan2(newY, newX);
-              newX = Math.cos(a) * (ARENA_RADIUS_PX - 5);
-              newY = Math.sin(a) * (ARENA_RADIUS_PX - 5);
+              newX = Math.cos(a) * (ARENA_RADIUS_PX - 25);
+              newY = Math.sin(a) * (ARENA_RADIUS_PX - 25);
               setTargetDashPos(null);
             }
             onPlayerUpdate({ x: newX, y: newY, angle: dashAngle });

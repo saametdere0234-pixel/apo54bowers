@@ -44,7 +44,7 @@ export const HUD: React.FC<HUDProps> = ({
   const allPlayers = [player, ...remotePlayers];
   const isDead = player.hp <= 0;
   const [localProgress, setLocalProgress] = useState(0);
-  const [timeLeft, setTimeLeft] = useState(30);
+  const [timeLeft, setTimeLeft] = useState(ROUND_DURATION_MS / 1000);
 
   useEffect(() => {
     if (!player.isReloading || reloadStartTime === 0) {
@@ -67,7 +67,7 @@ export const HUD: React.FC<HUDProps> = ({
 
   useEffect(() => {
     if (!roundStartTime || roomStatus !== 'playing') {
-      setTimeLeft(30);
+      setTimeLeft(ROUND_DURATION_MS / 1000);
       return;
     }
 
@@ -97,9 +97,9 @@ export const HUD: React.FC<HUDProps> = ({
         <div className="absolute top-6 left-1/2 -translate-x-1/2">
            <div className={cn(
              "hud-bubble px-6 py-2 flex items-center gap-3 transition-colors",
-             timeLeft <= 5 ? "bg-destructive text-white" : "bg-white"
+             timeLeft <= 10 ? "bg-destructive text-white" : "bg-white"
            )}>
-              <Timer className={cn("w-5 h-5", timeLeft <= 5 && "animate-pulse")} />
+              <Timer className={cn("w-5 h-5", timeLeft <= 10 && "animate-pulse")} />
               <span className="text-3xl font-black tabular-nums">{timeLeft}</span>
            </div>
         </div>
@@ -222,6 +222,7 @@ export const HUD: React.FC<HUDProps> = ({
               <div className="space-y-4">
                 {allPlayers.map((p) => {
                   const pIsDead = p.hp <= 0;
+                  const playerWins = getWins(p.id);
                   return (
                     <div key={p.id} className="space-y-1.5">
                       <div className="flex justify-between items-center">
@@ -235,7 +236,17 @@ export const HUD: React.FC<HUDProps> = ({
                           >
                             {p.nickname} {p.id === player.id && "⭐"}
                           </span>
-                          <span className="text-[10px] font-black opacity-60">WINS: {getWins(p.id)} / {WINS_TO_VICTORY}</span>
+                          <div className="flex gap-1 mt-1">
+                            {Array.from({ length: WINS_TO_VICTORY }).map((_, i) => (
+                              <div 
+                                key={i}
+                                className={cn(
+                                  "w-3 h-3 rounded-sm border-2 transition-all",
+                                  playerWins > i ? "bg-black border-black scale-110" : "bg-transparent border-black/10"
+                                )}
+                              />
+                            ))}
+                          </div>
                         </div>
                         {!pIsDead ? (
                           <span className="text-[10px] font-black">{p.hp} HP</span>
@@ -264,8 +275,21 @@ export const HUD: React.FC<HUDProps> = ({
               {/* Red Team Top */}
               <div className="hud-bubble p-5 border-red-500/50 cartoon-shadow">
                 <div className="flex items-center justify-between border-b-4 border-red-500 pb-2 mb-4">
-                  <h2 className="text-lg font-black uppercase tracking-tighter text-red-600">Red Team</h2>
-                  <span className="text-xl font-black">{redWins} Wins</span>
+                  <div className="flex flex-col">
+                    <h2 className="text-lg font-black uppercase tracking-tighter text-red-600 leading-none">Red Team</h2>
+                    <div className="flex gap-1 mt-1">
+                      {Array.from({ length: WINS_TO_VICTORY }).map((_, i) => (
+                        <div 
+                          key={i}
+                          className={cn(
+                            "w-3 h-3 rounded-sm border-2 transition-all",
+                            redWins > i ? "bg-red-600 border-red-800 scale-110" : "bg-transparent border-red-200"
+                          )}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <span className="text-xl font-black">{redWins}</span>
                 </div>
                 <div className="space-y-4">
                   {redTeam.length === 0 ? (
@@ -310,8 +334,21 @@ export const HUD: React.FC<HUDProps> = ({
               {/* Blue Team Bottom */}
               <div className="hud-bubble p-5 border-blue-500/50 cartoon-shadow">
                 <div className="flex items-center justify-between border-b-4 border-blue-500 pb-2 mb-4">
-                  <h2 className="text-lg font-black uppercase tracking-tighter text-blue-600">Blue Team</h2>
-                  <span className="text-xl font-black">{blueWins} Wins</span>
+                  <div className="flex flex-col">
+                    <h2 className="text-lg font-black uppercase tracking-tighter text-blue-600 leading-none">Blue Team</h2>
+                    <div className="flex gap-1 mt-1">
+                      {Array.from({ length: WINS_TO_VICTORY }).map((_, i) => (
+                        <div 
+                          key={i}
+                          className={cn(
+                            "w-3 h-3 rounded-sm border-2 transition-all",
+                            blueWins > i ? "bg-blue-600 border-blue-800 scale-110" : "bg-transparent border-blue-200"
+                          )}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                  <span className="text-xl font-black">{blueWins}</span>
                 </div>
                 <div className="space-y-4">
                   {blueTeam.length === 0 ? (

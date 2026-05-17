@@ -51,6 +51,9 @@ export const ArcaneArena: React.FC = () => {
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const hasInitializedSpawnRef = useRef(false);
 
+  const { data: rooms } = useDbList<RoomData>('rooms');
+  const currentRoom = rooms?.find(r => r.id === currentRoomId);
+
   useEffect(() => {
     if (!authLoading && !user) {
       signInAnonymously(auth).catch(console.error);
@@ -149,9 +152,6 @@ export const ArcaneArena: React.FC = () => {
     setShowScoreboard(false);
   }, [currentRoomId, localPlayer, db]);
 
-  const { data: rooms } = useDbList<RoomData>('rooms');
-  const currentRoom = rooms?.find(r => r.id === currentRoomId);
-
   // Round referee logic for the Host
   useEffect(() => {
     if (!currentRoomId || !user || !currentRoom || currentRoom.hostId !== user.uid) return;
@@ -221,11 +221,10 @@ export const ArcaneArena: React.FC = () => {
         });
 
         // Reset round after 3 seconds if game isn't over
-        if (!isDraw && !winner) return; // safety
         setTimeout(() => {
           const resetRef = ref(db, `rooms/${currentRoomId}`);
           runTransaction(resetRef, (room) => {
-            if (!room || room.status === 'game-over') return room;
+            if (!room || room.status === 'game-over' || room.status === 'waiting') return room;
             
             room.status = 'playing';
             room.startTime = Date.now() + 3000;
@@ -292,6 +291,30 @@ export const ArcaneArena: React.FC = () => {
         return;
       }
 
+      const playerIds = Object.keys(val);
+      
+      // Host Migration & Reset Logic
+      if (playerIds.length === 1 && currentRoom) {
+        const lonePlayerId = playerIds[0];
+        const roomRef = ref(db, `rooms/${currentRoomId}`);
+        const updates: any = {};
+        let needsUpdate = false;
+        
+        if (currentRoom.hostId !== lonePlayerId) {
+          updates.hostId = lonePlayerId;
+          needsUpdate = true;
+        }
+        
+        if (currentRoom.status !== 'waiting') {
+          updates.status = 'waiting';
+          needsUpdate = true;
+        }
+        
+        if (needsUpdate) {
+          update(roomRef, updates);
+        }
+      }
+
       const others: PlayerState[] = [];
       Object.keys(val).forEach(id => {
         const data = val[id] as PlayerState;
@@ -324,7 +347,7 @@ export const ArcaneArena: React.FC = () => {
     });
 
     return () => unsubscribe();
-  }, [currentRoomId, user?.uid, db]);
+  }, [currentRoomId, user?.uid, db, currentRoom]);
 
   const updateLocalPlayer = useCallback((updateData: Partial<PlayerState>) => {
     setLocalPlayer(prev => {
