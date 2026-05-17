@@ -40,18 +40,19 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
 
   const { data: rooms, loading: isLoadingRooms } = useDbList<RoomData>('rooms');
 
-  // Automatic Room Maintenance
+  // Automatic Room Maintenance with race condition prevention
   useEffect(() => {
     if (rooms && rooms.length > 0) {
       const now = Date.now();
       rooms.forEach(room => {
-        // Delete if empty
-        if (room.playerCount <= 0 && room.id) {
-          remove(ref(db, `rooms/${room.id}`));
-        }
-        // Delete if stale (e.g. 1 hour old)
-        if (room.createdAt && (now - room.createdAt > 3600000) && room.id) {
-          remove(ref(db, `rooms/${room.id}`));
+        // Only delete if the room is at least 10 seconds old to allow the creator to join
+        const age = now - (room.createdAt || 0);
+        if (room.id && age > 10000) {
+          if (room.playerCount <= 0) {
+            remove(ref(db, `rooms/${room.id}`));
+          } else if (age > 3600000) {
+            remove(ref(db, `rooms/${room.id}`));
+          }
         }
       });
     }

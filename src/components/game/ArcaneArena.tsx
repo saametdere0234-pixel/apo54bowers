@@ -58,7 +58,6 @@ export const ArcaneArena: React.FC = () => {
 
     try {
       const result = await runTransaction(roomRef, (currentRoom) => {
-        // Return undefined to abort the transaction if conditions are not met
         if (!currentRoom) return; 
         if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; 
         
@@ -69,13 +68,11 @@ export const ArcaneArena: React.FC = () => {
           const redCount = Object.values(players).filter((p: any) => p.team === 'red').length;
           const blueCount = Object.values(players).filter((p: any) => p.team === 'blue').length;
           
-          // Balancing logic: fill the team with fewer players first
           if (blueCount < redCount) {
             assignedTeam = 'blue';
           } else if (redCount < blueCount) {
             assignedTeam = 'red';
           } else {
-            // Equal counts, fill missing slots (favor blue for tie-breaks)
             if (blueCount < 2) assignedTeam = 'blue';
             else assignedTeam = 'red';
           }
@@ -108,7 +105,6 @@ export const ArcaneArena: React.FC = () => {
       }
 
       const joinedRoom = result.snapshot.val();
-      // Guard against null snapshot data if the room was deleted immediately after commit
       if (!joinedRoom || !joinedRoom.players || !joinedRoom.players[playerId]) {
         console.error("Room data is missing after joining");
         return;
@@ -116,7 +112,6 @@ export const ArcaneArena: React.FC = () => {
       
       const localData = joinedRoom.players[playerId];
 
-      // Cleanup on disconnect
       onDisconnect(playerRef).remove();
       onDisconnect(roomRef).update({ playerCount: rtdbIncrement(-1) });
 
@@ -166,7 +161,7 @@ export const ArcaneArena: React.FC = () => {
         runTransaction(roomRef, (room) => {
           if (room) {
             room.playerCount = (room.playerCount || 0) - 1;
-            if (room.playerCount <= 0) return null; // Delete room if last player
+            if (room.playerCount <= 0) return null;
           }
           return room;
         });

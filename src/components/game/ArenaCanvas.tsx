@@ -298,7 +298,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           let isHit = false;
           remotePlayersRef.current.forEach(rp => {
             if (isHit || rp.hp <= 0) return;
-            
             if (isTeamMode && player.team === rp.team) return;
 
             const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
