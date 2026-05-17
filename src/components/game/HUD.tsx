@@ -1,7 +1,8 @@
+
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Heart, Zap, Loader2, Skull, Timer } from 'lucide-react';
+import { Heart, Zap, Loader2, Skull, Timer, Trophy } from 'lucide-react';
 import { 
   PlayerState, 
   PLAYER_MAX_HP, 
@@ -95,7 +96,6 @@ export const HUD: React.FC<HUDProps> = ({
     return () => cancelAnimationFrame(frame);
   }, [lastShotTime]);
 
-  // Handle shake animation when clicking on cooldown
   useEffect(() => {
     const handleMouseDown = (e: MouseEvent) => {
       if (e.button === 0 && !isDead && roomStatus === 'playing') {
@@ -132,7 +132,6 @@ export const HUD: React.FC<HUDProps> = ({
   const redWins = roundWins?.['team-red'] || 0;
   const blueWins = roundWins?.['team-blue'] || 0;
 
-  // Notification logic
   const isMatchFinished = roomStatus === 'game-over';
   const isRoundOver = roomStatus === 'round-over';
   
@@ -168,7 +167,7 @@ export const HUD: React.FC<HUDProps> = ({
       isDead && "bg-black/20",
       showEscMenu && "bg-black/30"
     )}>
-      {/* Match Notifications Overlay */}
+      {/* Notifications Overlay */}
       {(isRoundOver || isMatchFinished) && (
         <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/60 pointer-events-auto animate-in fade-in duration-300">
            <h1 className="text-6xl md:text-8xl font-black text-white uppercase italic tracking-tighter mb-4 drop-shadow-[0_8px_0_rgba(0,0,0,0.5)]">
@@ -195,7 +194,7 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* Countdown Overlay */}
+      {/* Match Countdown */}
       {showCountdown && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/20">
            <div className="animate-in zoom-in-50 duration-200">
@@ -212,8 +211,31 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
+      {/* Timer & Round Indicators */}
       {roomStatus === 'playing' && (
-        <div className="absolute top-6 left-1/2 -translate-x-1/2">
+        <div className="absolute top-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-4">
+           {isTeamMode && (
+             <div className="flex gap-12 items-center bg-black/40 backdrop-blur-md px-8 py-3 rounded-full border-4 border-black cartoon-shadow">
+                <div className="flex flex-col items-center gap-1">
+                   <span className="text-[10px] font-black text-red-400 uppercase tracking-widest">RED TEAM</span>
+                   <div className="flex gap-2">
+                    {Array.from({ length: WINS_TO_VICTORY }).map((_, i) => (
+                      <div key={i} className={cn("w-5 h-5 rounded-md border-2 border-black rotate-3 transition-all", redWins > i ? "bg-red-500 scale-110 shadow-lg" : "bg-red-900/30")} />
+                    ))}
+                   </div>
+                </div>
+                <div className="w-[2px] h-10 bg-white/20" />
+                <div className="flex flex-col items-center gap-1">
+                   <span className="text-[10px] font-black text-blue-400 uppercase tracking-widest">BLUE TEAM</span>
+                   <div className="flex gap-2">
+                    {Array.from({ length: WINS_TO_VICTORY }).map((_, i) => (
+                      <div key={i} className={cn("w-5 h-5 rounded-md border-2 border-black -rotate-3 transition-all", blueWins > i ? "bg-blue-500 scale-110 shadow-lg" : "bg-blue-900/30")} />
+                    ))}
+                   </div>
+                </div>
+             </div>
+           )}
+
            <div className={cn(
              "hud-bubble px-6 py-2 flex items-center gap-3 transition-all duration-300",
              timeLeft <= 10 ? "bg-destructive text-destructive-foreground border-white scale-110 animate-shake" : "bg-white text-black"
@@ -252,6 +274,7 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
+      {/* Main HUD Bottom */}
       <div className="absolute bottom-6 left-6 right-6 flex justify-between items-end">
         {!isDead ? (
           <div className="hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow">
@@ -347,11 +370,12 @@ export const HUD: React.FC<HUDProps> = ({
         ) : <div />}
       </div>
 
+      {/* Scoreboard */}
       {showScoreboard && (
         <div className="fixed top-1/2 right-6 -translate-y-1/2 flex flex-col gap-4 pointer-events-auto w-72 animate-in slide-in-from-right duration-300">
           {!isTeamMode ? (
             <div className="hud-bubble p-5 cartoon-shadow">
-              <h2 className="text-lg font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-black pb-2">Warriors</h2>
+              <h2 className="text-lg font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-black pb-2">Contenders</h2>
               <div className="space-y-4">
                 {allPlayers.map((p) => {
                   const pIsDead = p.hp <= 0;
@@ -405,119 +429,73 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           ) : (
             <>
-              <div className="hud-bubble p-5 border-red-500/50 cartoon-shadow">
-                <div className="flex items-center justify-between border-b-4 border-red-500 pb-2 mb-4">
-                  <div className="flex flex-col">
-                    <h2 className="text-lg font-black uppercase tracking-tighter text-red-600 leading-none">Red Team</h2>
-                    <div className="flex gap-1 mt-1">
-                      {Array.from({ length: WINS_TO_VICTORY }).map((_, i) => (
-                        <div 
-                          key={i}
-                          className={cn(
-                            "w-3 h-3 rounded-sm border-2 transition-all",
-                            redWins > i ? "bg-red-600 border-red-800 scale-110" : "bg-transparent border-red-200"
-                          )}
-                        />
-                      ))}
+              {/* Team Scores Card */}
+              <div className="hud-bubble p-5 border-black cartoon-shadow">
+                <div className="text-center border-b-4 border-black pb-2 mb-4">
+                  <h2 className="text-lg font-black uppercase tracking-tighter">Match Score</h2>
+                  <div className="flex items-center justify-center gap-4 mt-2">
+                    <div className="flex flex-col items-center">
+                      <span className="text-3xl font-black text-red-600">{redWins}</span>
+                      <span className="text-[8px] font-bold opacity-50 uppercase">RED</span>
+                    </div>
+                    <span className="text-xl font-black opacity-20">VS</span>
+                    <div className="flex flex-col items-center">
+                      <span className="text-3xl font-black text-blue-600">{blueWins}</span>
+                      <span className="text-[8px] font-bold opacity-50 uppercase">BLUE</span>
                     </div>
                   </div>
-                  <span className="text-xl font-black">{redWins}</span>
                 </div>
-                <div className="space-y-4">
-                  {redTeam.length === 0 ? (
-                    <p className="text-center text-[9px] font-black opacity-30 uppercase py-2">No Red Warriors</p>
-                  ) : redTeam.map((p) => {
-                    const pIsDead = p.hp <= 0;
-                    return (
-                      <div key={p.id} className="space-y-1.5">
-                        <div className="flex justify-between items-center">
-                          <span 
-                            className={cn(
-                              "text-xs font-black uppercase tracking-wide",
-                              pIsDead && "line-through opacity-40 decoration-4 decoration-destructive"
-                            )}
-                            style={{ color: !pIsDead ? p.color : undefined }}
-                          >
-                            {p.nickname} {p.id === player.id && "⭐"}
-                          </span>
-                          {!pIsDead ? (
-                            <span className="text-[10px] font-black">{p.hp} HP</span>
-                          ) : (
-                            <span className="text-[8px] font-black text-destructive uppercase tracking-widest italic">Eliminated</span>
-                          )}
-                        </div>
-                        {!pIsDead && (
-                          <div className="h-2 w-full bg-muted cartoon-border rounded-full overflow-hidden">
-                            <div 
-                              className="h-full transition-all duration-500"
-                              style={{ 
-                                width: `${(p.hp / PLAYER_MAX_HP) * 100}%`,
-                                backgroundColor: p.color
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
 
-              <div className="hud-bubble p-5 border-blue-500/50 cartoon-shadow">
-                <div className="flex items-center justify-between border-b-4 border-blue-500 pb-2 mb-4">
-                  <div className="flex flex-col">
-                    <h2 className="text-lg font-black uppercase tracking-tighter text-blue-600 leading-none">Blue Team</h2>
-                    <div className="flex gap-1 mt-1">
-                      {Array.from({ length: WINS_TO_VICTORY }).map((_, i) => (
-                        <div 
-                          key={i}
-                          className={cn(
-                            "w-3 h-3 rounded-sm border-2 transition-all",
-                            blueWins > i ? "bg-blue-600 border-blue-800 scale-110" : "bg-transparent border-red-200"
-                          )}
-                        />
-                      ))}
+                <div className="space-y-6">
+                  {/* Red Team Roster */}
+                  <div className="space-y-2">
+                    <h3 className="text-[10px] font-black text-red-500 uppercase tracking-widest flex items-center gap-2">
+                      <div className="w-1.5 h-1.5 rounded-full bg-red-500" /> RED TEAM
+                    </h3>
+                    <div className="space-y-3">
+                      {redTeam.map((p) => {
+                        const pIsDead = p.hp <= 0;
+                        return (
+                          <div key={p.id} className="space-y-1">
+                            <div className="flex justify-between items-center">
+                              <span className={cn("text-[11px] font-black uppercase", pIsDead && "opacity-40")}>{p.nickname}</span>
+                              <span className={cn("text-[10px] font-black", pIsDead ? "text-destructive" : "text-black")}>
+                                {pIsDead ? "DEAD" : `${p.hp} HP`}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full bg-red-100 rounded-full overflow-hidden border border-red-200">
+                               <div className="h-full bg-red-500 transition-all duration-500" style={{ width: `${(p.hp/PLAYER_MAX_HP)*100}%` }} />
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-                  <span className="text-xl font-black">{blueWins}</span>
-                </div>
-                <div className="space-y-4">
-                  {blueTeam.length === 0 ? (
-                    <p className="text-center text-[9px] font-black opacity-30 uppercase py-2">No Blue Warriors</p>
-                  ) : blueTeam.map((p) => {
-                    const pIsDead = p.hp <= 0;
-                    return (
-                      <div key={p.id} className="space-y-1.5">
-                        <div className="flex justify-between items-center">
-                          <span 
-                            className={cn(
-                              "text-xs font-black uppercase tracking-wide",
-                              pIsDead && "line-through opacity-40 decoration-4 decoration-destructive"
-                            )}
-                            style={{ color: !pIsDead ? p.color : undefined }}
-                          >
-                            {p.nickname} {p.id === player.id && "⭐"}
-                          </span>
-                          {!pIsDead ? (
-                            <span className="text-[10px] font-black">{p.hp} HP</span>
-                          ) : (
-                            <span className="text-[8px] font-black text-destructive uppercase tracking-widest italic">Eliminated</span>
-                          )}
-                        </div>
-                        {!pIsDead && (
-                          <div className="h-2 w-full bg-muted cartoon-border rounded-full overflow-hidden">
-                            <div 
-                              className="h-full transition-all duration-500"
-                              style={{ 
-                                width: `${(p.hp / PLAYER_MAX_HP) * 100}%`,
-                                backgroundColor: p.color
-                              }}
-                            />
+
+                  {/* Blue Team Roster */}
+                  <div className="space-y-2">
+                    <h3 className="text-[10px] font-black text-blue-500 uppercase tracking-widest flex items-center gap-2">
+                      <div className="w-1.5 h-1.5 rounded-full bg-blue-500" /> BLUE TEAM
+                    </h3>
+                    <div className="space-y-3">
+                      {blueTeam.map((p) => {
+                        const pIsDead = p.hp <= 0;
+                        return (
+                          <div key={p.id} className="space-y-1">
+                            <div className="flex justify-between items-center">
+                              <span className={cn("text-[11px] font-black uppercase", pIsDead && "opacity-40")}>{p.nickname}</span>
+                              <span className={cn("text-[10px] font-black", pIsDead ? "text-destructive" : "text-black")}>
+                                {pIsDead ? "DEAD" : `${p.hp} HP`}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full bg-blue-100 rounded-full overflow-hidden border border-blue-200">
+                               <div className="h-full bg-blue-500 transition-all duration-500" style={{ width: `${(p.hp/PLAYER_MAX_HP)*100}%` }} />
+                            </div>
                           </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               </div>
             </>
@@ -525,7 +503,7 @@ export const HUD: React.FC<HUDProps> = ({
 
           <div className="hud-bubble p-4 bg-muted border-black/10 cartoon-shadow animate-in slide-in-from-right duration-500">
              <div className="flex flex-col items-center justify-center gap-1">
-                <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-40">Match Draws</h3>
+                <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-40">Stalemates</h3>
                 <div className="flex gap-2">
                   {Array.from({ length: 3 }).map((_, i) => (
                     <div 

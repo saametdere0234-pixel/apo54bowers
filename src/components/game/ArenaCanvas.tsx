@@ -117,8 +117,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     playerStateRef.current = localPlayer;
     const dx = localPlayer.x - renderLocalPlayerRef.current.x;
     const dy = localPlayer.y - renderLocalPlayerRef.current.y;
-    // Immediate snap if lag is huge
-    if (Math.sqrt(dx * dx + dy * dy) > 100) {
+    // Immediate snap if lag is huge (e.g., spawn or respawn)
+    if (Math.sqrt(dx * dx + dy * dy) > 80) {
       renderLocalPlayerRef.current.x = localPlayer.x;
       renderLocalPlayerRef.current.y = localPlayer.y;
     }
@@ -330,7 +330,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     let animationFrameId: number;
     let lastTimestamp = 0;
 
-    const update = (timestamp: number) => {
+    const updateLoop = (timestamp: number) => {
       if (!lastTimestamp) lastTimestamp = timestamp;
       const deltaTime = Math.min(0.1, (timestamp - lastTimestamp) / 1000);
       lastTimestamp = timestamp;
@@ -338,6 +338,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const player = playerStateRef.current;
       const allPlayersState = [playerStateRef.current, ...remotePlayersStateRef.current];
 
+      // Handle visual effects for deaths
       allPlayersState.forEach(p => {
         if (p.hp <= 0 && !playerDeathHandledRef.current[p.id]) {
           playerDeathHandledRef.current[p.id] = true;
@@ -354,7 +355,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           const dy = targetDash.y - renderLocalPlayerRef.current.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
 
-          if (dist < 2) {
+          if (dist < 3) {
             renderLocalPlayerRef.current.x = targetDash.x;
             renderLocalPlayerRef.current.y = targetDash.y;
             onPlayerUpdate({ x: targetDash.x, y: targetDash.y });
@@ -385,12 +386,13 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
+      // Smooth out remote player movement with improved interpolation
       remotePlayersStateRef.current.forEach(p => {
         const target = remoteTargetsRef.current[p.id];
         const current = interpolatedRemotesRef.current[p.id];
         if (target && current) {
-          // Softer lerp for better look at 30Hz updates
-          const t = 1 - Math.pow(0.05, deltaTime); 
+          // Use a higher responsiveness factor for better PvP feel
+          const t = 1 - Math.pow(0.01, deltaTime); 
           current.x = lerp(current.x, target.x, t);
           current.y = lerp(current.y, target.y, t);
           current.angle = lerpAngle(current.angle, target.angle, t);
@@ -452,7 +454,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
           if (isHit) nowActive = false;
           
-          // Cleanup from DB if hit wall or max range
           if (!nowActive && !isHit) {
             remove(ref(db, `rooms/${roomId}/projectiles/${p.id}`));
           }
@@ -462,7 +463,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       }).filter(p => p.active);
 
       render();
-      animationFrameId = requestAnimationFrame(update);
+      animationFrameId = requestAnimationFrame(updateLoop);
     };
 
     const render = () => {
@@ -491,6 +492,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.save();
       ctx.translate(centerX - localP.x, centerY - localP.y);
 
+      // Draw Arena
       ctx.beginPath();
       ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
       ctx.fillStyle = '#C8E6C9';
@@ -511,6 +513,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
+      // Draw Aim Line
       if (isAimingRef.current && localState.hp > 0 && !isLocked()) {
         ctx.beginPath();
         ctx.setLineDash([12, 12]);
@@ -526,6 +529,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.setLineDash([]);
       }
 
+      // Draw Dash Range
       if (localState.hp > 0 && !isLocked()) {
         ctx.beginPath();
         ctx.setLineDash([10, 15]);
@@ -616,6 +620,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.translate(x, y);
       ctx.rotate(lookAngle);
       
+      // Eyes
       ctx.beginPath();
       ctx.arc(radius - 8, -eyeOffset, eyeRadius, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF';
@@ -642,6 +647,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       
       ctx.restore();
 
+      // HP Bar
       const hpBarW = 50;
       const hpBarH = 8;
       ctx.fillStyle = '#000000';
@@ -661,7 +667,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.fillText(name, x, y - radius - 35);
     };
 
-    animationFrameId = requestAnimationFrame(update);
+    animationFrameId = requestAnimationFrame(updateLoop);
     return () => cancelAnimationFrame(animationFrameId);
   }, [reloadStartTime, onPlayerUpdate, onEnemyHit, onShoot, isTeamMode, spawnSmokeParticles, isLocked, roomId, db]);
 
