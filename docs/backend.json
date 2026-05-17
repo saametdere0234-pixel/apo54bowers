@@ -10,7 +10,8 @@
         "maxPlayers": { "type": "number" },
         "status": { "type": "string", "enum": ["waiting", "playing"] },
         "createdAt": { "type": "number" },
-        "playerCount": { "type": "number" }
+        "playerCount": { "type": "number" },
+        "isTeamMode": { "type": "boolean" }
       },
       "required": ["name", "maxPlayers", "status", "playerCount"]
     },
@@ -28,7 +29,8 @@
         "ammo": { "type": "number" },
         "isReloading": { "type": "boolean" },
         "angle": { "type": "number" },
-        "lastUpdated": { "type": "number" }
+        "lastUpdated": { "type": "number" },
+        "team": { "type": "string", "enum": ["red", "blue"] }
       }
     }
   },

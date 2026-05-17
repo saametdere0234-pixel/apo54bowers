@@ -10,6 +10,7 @@ export interface PlayerState {
   lastUpdated: number;
   angle: number; // View angle in radians
   color?: string; // Hex color for the player
+  team?: 'red' | 'blue';
 }
 
 export interface RoomData {
@@ -18,6 +19,7 @@ export interface RoomData {
   maxPlayers: number;
   status: 'waiting' | 'playing';
   playerCount: number;
+  isTeamMode?: boolean;
 }
 
 export interface Projectile {

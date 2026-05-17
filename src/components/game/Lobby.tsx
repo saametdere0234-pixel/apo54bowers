@@ -5,6 +5,9 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
+import { Label } from '@/components/ui/label';
 import { Gamepad2, Check, Users, Plus, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDatabase, useDbList } from '@/firebase';
@@ -31,6 +34,9 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   const [selectedColor, setSelectedColor] = useState(COLORS[4].hex);
   const [step, setStep] = useState<'profile' | 'rooms'>('profile');
   const [isCreating, setIsCreating] = useState(false);
+  
+  const [maxPlayers, setMaxPlayers] = useState(4);
+  const [isTeamMode, setIsTeamMode] = useState(false);
 
   const { data: rooms, loading: isLoadingRooms } = useDbList<RoomData>('rooms');
 
@@ -45,10 +51,11 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
     
     const roomData = {
       name: `${nickname}'s Arena`,
-      maxPlayers: 4,
+      maxPlayers: isTeamMode ? 4 : maxPlayers,
       status: 'waiting',
       createdAt: Date.now(),
-      playerCount: 0
+      playerCount: 0,
+      isTeamMode: isTeamMode
     };
 
     set(newRoomRef, roomData)
@@ -79,7 +86,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
               <Gamepad2 className="w-12 h-12 text-white" />
             </div>
           </div>
-          <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">APO54BOWERS</CardTitle>
+          <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">ARCANE ARENA</CardTitle>
           <CardDescription className="text-muted-foreground mt-1 font-bold uppercase tracking-widest text-[10px]">
             {step === 'profile' ? "Setup your warrior" : "Join the arena"}
           </CardDescription>
@@ -123,14 +130,42 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
             </>
           ) : (
             <div className="space-y-4">
-              <Button 
-                onClick={handleCreateRoom}
-                disabled={isCreating}
-                className="w-full h-12 bg-accent text-accent-foreground font-black cartoon-border cartoon-shadow hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
-              >
-                {isCreating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                CREATE NEW ARENA
-              </Button>
+              <div className="hud-bubble p-4 space-y-4 cartoon-shadow">
+                <div className="flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <Label className="text-xs font-black uppercase tracking-widest">2v2 Team Mode</Label>
+                    <p className="text-[10px] font-bold text-muted-foreground uppercase">Red vs Blue Battle</p>
+                  </div>
+                  <Switch 
+                    checked={isTeamMode}
+                    onCheckedChange={setIsTeamMode}
+                  />
+                </div>
+
+                <div className={cn("space-y-3", isTeamMode && "opacity-50 pointer-events-none")}>
+                  <div className="flex justify-between items-center">
+                    <Label className="text-xs font-black uppercase tracking-widest">Max Players</Label>
+                    <span className="text-sm font-black">{isTeamMode ? 4 : maxPlayers}</span>
+                  </div>
+                  <Slider 
+                    value={[maxPlayers]}
+                    min={1}
+                    max={4}
+                    step={1}
+                    onValueChange={([val]) => setMaxPlayers(val)}
+                    disabled={isTeamMode}
+                  />
+                </div>
+
+                <Button 
+                  onClick={handleCreateRoom}
+                  disabled={isCreating}
+                  className="w-full h-12 bg-accent text-accent-foreground font-black cartoon-border cartoon-shadow hover:scale-[1.02] active:scale-95 transition-all flex items-center gap-2"
+                >
+                  {isCreating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+                  CREATE NEW ARENA
+                </Button>
+              </div>
 
               <div className="relative">
                 <div className="absolute inset-0 flex items-center"><span className="w-full border-t border-black/10" /></div>
@@ -154,8 +189,13 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                     >
                       <div className="text-left">
                         <div className="text-sm font-black uppercase text-black">{room.name}</div>
-                        <div className="text-[9px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                          <Users className="w-3 h-3" /> {room.playerCount || 0} / {room.maxPlayers} WARRIORS
+                        <div className="flex items-center gap-2">
+                           <div className="text-[9px] font-bold text-muted-foreground uppercase flex items-center gap-1">
+                            <Users className="w-3 h-3" /> {room.playerCount || 0} / {room.maxPlayers} WARRIORS
+                          </div>
+                          {room.isTeamMode && (
+                            <div className="bg-blue-500/10 text-blue-600 text-[8px] font-black px-1.5 py-0.5 rounded border border-blue-500/20 uppercase">2v2 TEAM</div>
+                          )}
                         </div>
                       </div>
                       <div className="bg-primary px-3 py-1 rounded-full text-[10px] font-black cartoon-border group-hover:bg-primary-foreground group-hover:text-primary transition-colors">

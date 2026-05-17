@@ -9,12 +9,11 @@ import {
   PlayerState, 
   PLAYER_MAX_HP, 
   PLAYER_MAX_AMMO,
-  RELOAD_TIME_MS,
   RoomData,
   Projectile
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
-import { useDatabase, useAuth, useUser } from '@/firebase';
+import { useDatabase, useAuth, useUser, useDbList } from '@/firebase';
 import { 
   ref, 
   onValue, 
@@ -54,27 +53,43 @@ export const ArcaneArena: React.FC = () => {
     if (!user) return;
 
     const playerId = user.uid;
-    const initialPlayer: PlayerState = {
-      id: playerId,
-      nickname,
-      x: (Math.random() - 0.5) * 200,
-      y: (Math.random() - 0.5) * 200,
-      hp: PLAYER_MAX_HP,
-      ammo: PLAYER_MAX_AMMO,
-      isReloading: false,
-      lastUpdated: Date.now(),
-      angle: 0,
-      color
-    };
-
     const roomRef = ref(db, `rooms/${room.id}`);
     const playerRef = ref(db, `rooms/${room.id}/players/${playerId}`);
 
     try {
-      await runTransaction(roomRef, (currentRoom) => {
+      const result = await runTransaction(roomRef, (currentRoom) => {
         if (!currentRoom) return null;
         if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; // Full
         
+        let assignedTeam: 'red' | 'blue' | undefined = undefined;
+        
+        if (currentRoom.isTeamMode) {
+          const players = currentRoom.players || {};
+          const redCount = Object.values(players).filter((p: any) => p.team === 'red').length;
+          const blueCount = Object.values(players).filter((p: any) => p.team === 'blue').length;
+          
+          // Fill empty slots logic: prioritize the team with fewer players
+          if (blueCount <= redCount) {
+            assignedTeam = 'blue';
+          } else {
+            assignedTeam = 'red';
+          }
+        }
+
+        const initialPlayer: PlayerState = {
+          id: playerId,
+          nickname,
+          x: (Math.random() - 0.5) * 200,
+          y: (Math.random() - 0.5) * 200,
+          hp: PLAYER_MAX_HP,
+          ammo: PLAYER_MAX_AMMO,
+          isReloading: false,
+          lastUpdated: Date.now(),
+          angle: 0,
+          color,
+          team: assignedTeam
+        };
+
         currentRoom.playerCount = (currentRoom.playerCount || 0) + 1;
         if (!currentRoom.players) currentRoom.players = {};
         currentRoom.players[playerId] = initialPlayer;
@@ -82,13 +97,22 @@ export const ArcaneArena: React.FC = () => {
         return currentRoom;
       });
 
+      if (!result.committed) {
+        console.error("Room was full or could not join");
+        return;
+      }
+
+      const joinedRoom = result.snapshot.val();
+      const localData = joinedRoom.players[playerId];
+
       // Cleanup on disconnect
       onDisconnect(playerRef).remove();
-      onDisconnect(ref(db, `rooms/${room.id}/playerCount`)).set(rtdbIncrement(-1));
+      // Use a transaction on disconnect to handle room closure if last player
+      onDisconnect(roomRef).update({ playerCount: rtdbIncrement(-1) });
 
       setCurrentRoomId(room.id);
-      setLocalPlayer(initialPlayer);
-      lastHpRef.current = initialPlayer.hp;
+      setLocalPlayer(localData);
+      lastHpRef.current = localData.hp;
       setGameState('playing');
     } catch (e) {
       console.error("Failed to join room:", e);
@@ -125,8 +149,18 @@ export const ArcaneArena: React.FC = () => {
 
     return () => {
       if (currentRoomId && localPlayer) {
-        remove(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`));
-        update(ref(db, `rooms/${currentRoomId}`), { playerCount: rtdbIncrement(-1) });
+        const playerRef = ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`);
+        const roomRef = ref(db, `rooms/${currentRoomId}`);
+        
+        // Remove player and update count. If count hits 0, delete room.
+        remove(playerRef);
+        runTransaction(roomRef, (room) => {
+          if (room) {
+            room.playerCount = (room.playerCount || 0) - 1;
+            if (room.playerCount <= 0) return null; // Deletes the room document
+          }
+          return room;
+        });
       }
     };
   }, [currentRoomId, localPlayer?.id, db]);
@@ -179,7 +213,6 @@ export const ArcaneArena: React.FC = () => {
   const handleEnemyHit = useCallback((enemyId: string, damage: number, projectileId: string, hitX: number, hitY: number) => {
     if (!currentRoomId) return;
     
-    // Atomically decrement health and remove projectile
     const enemyRef = ref(db, `rooms/${currentRoomId}/players/${enemyId}`);
     const projRef = ref(db, `rooms/${currentRoomId}/projectiles/${projectileId}`);
     const hitsRef = ref(db, `rooms/${currentRoomId}/hits`);
@@ -190,7 +223,6 @@ export const ArcaneArena: React.FC = () => {
     
     remove(projRef);
 
-    // Push hit event to DB for all clients to see indicators
     const newHitRef = push(hitsRef);
     set(newHitRef, {
       id: newHitRef.key,
@@ -218,6 +250,9 @@ export const ArcaneArena: React.FC = () => {
       window.removeEventListener('keyup', handleKeyUp);
     };
   }, []);
+
+  const { data: rooms } = useDbList<RoomData>('rooms');
+  const currentRoom = rooms?.find(r => r.id === currentRoomId);
 
   if (gameState === 'setup' || !localPlayer) {
     return <Lobby onJoin={handleJoinGame} />;
@@ -247,6 +282,7 @@ export const ArcaneArena: React.FC = () => {
         onPlayerUpdate={updateLocalPlayer} 
         onShoot={handleShoot}
         onEnemyHit={handleEnemyHit}
+        isTeamMode={currentRoom?.isTeamMode}
       />
       
       <HUD 
@@ -254,6 +290,7 @@ export const ArcaneArena: React.FC = () => {
         remotePlayers={remotePlayers}
         reloadStartTime={reloadStartTime}
         showScoreboard={showScoreboard}
+        isTeamMode={currentRoom?.isTeamMode}
       />
     </div>
   );

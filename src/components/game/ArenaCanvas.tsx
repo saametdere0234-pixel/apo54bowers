@@ -36,6 +36,7 @@ interface ArenaCanvasProps {
   onPlayerUpdate: (update: Partial<PlayerState>) => void;
   onShoot: (projectile: Omit<Projectile, 'id' | 'distanceTraveled' | 'active'>) => void;
   onEnemyHit: (id: string, damage: number, projectileId: string, x: number, y: number) => void;
+  isTeamMode?: boolean;
 }
 
 export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({ 
@@ -45,7 +46,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   reloadStartTime,
   onPlayerUpdate,
   onShoot,
-  onEnemyHit
+  onEnemyHit,
+  isTeamMode
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -302,6 +304,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           let isHit = false;
           remotePlayersRef.current.forEach(rp => {
             if (isHit || rp.hp <= 0) return;
+            
+            // Friendly fire check
+            if (isTeamMode && player.team === rp.team) return;
+
             const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
             if (distToEnemy < PLAYER_COLLISION_RADIUS) {
               isHit = true;
@@ -411,12 +417,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
       remotes.forEach(p => {
         if (p.hp > 0) {
-          drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp, p.color);
+          drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp, p.color, p.team);
         }
       });
 
       if (player.hp > 0) {
-        drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color);
+        drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color, player.team);
       }
 
       // Damage Indicators
@@ -435,28 +441,44 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.restore();
     };
 
-    const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number, color?: string) => {
+    const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number, color?: string, team?: 'red' | 'blue') => {
       const radius = 22;
       const primaryColor = color || (isLocal ? '#FFEB3B' : '#FF0000');
       
+      let outlineColor = '#000000';
+      if (isTeamMode && team) {
+        outlineColor = team === 'red' ? '#EF4444' : '#3B82F6';
+      }
+
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = primaryColor;
       ctx.fill();
-      ctx.strokeStyle = '#000000';
+      ctx.strokeStyle = outlineColor;
       ctx.lineWidth = 3;
       ctx.stroke();
 
       const eyeOffset = 6;
       const eyeRadius = 4;
+      
+      // Eye movement logic: eyes face targetDashPos if it exists, else aimAngle
+      let lookAngle = angle;
+      if (targetDashRef.current && playerRef.current.id === (isLocal ? playerRef.current.id : '')) {
+         const dx = targetDashRef.current.x - x;
+         const dy = targetDashRef.current.y - y;
+         lookAngle = Math.atan2(dy, dx);
+      }
+
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(angle);
+      ctx.rotate(lookAngle);
       
       ctx.beginPath();
       ctx.arc(radius - 8, -eyeOffset, eyeRadius, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF';
       ctx.fill();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(radius - 6, -eyeOffset, 2, 0, Math.PI * 2);
@@ -467,6 +489,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.arc(radius - 8, eyeOffset, eyeRadius, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF';
       ctx.fill();
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 1;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(radius - 6, eyeOffset, 2, 0, Math.PI * 2);
@@ -496,7 +520,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     animationFrameId = requestAnimationFrame(update);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [reloadStartTime, onPlayerUpdate, onEnemyHit, onShoot]);
+  }, [reloadStartTime, onPlayerUpdate, onEnemyHit, onShoot, isTeamMode]);
 
   return (
     <div 
