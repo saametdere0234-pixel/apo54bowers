@@ -282,6 +282,7 @@ export const ArcaneArena: React.FC = () => {
 
       const playerIds = Object.keys(val);
       
+      // Auto host migration
       if (playerIds.length === 1 && currentRoom) {
         const lonePlayerId = playerIds[0];
         const roomRef = ref(db, `rooms/${currentRoomId}`);
@@ -356,7 +357,6 @@ export const ArcaneArena: React.FC = () => {
         setReloadStartTime(0);
       }
 
-      // Sync logic
       const now = Date.now();
       const isCritical = updateData.isReloading !== undefined || updateData.hp !== undefined || updateData.ammo !== undefined;
       
@@ -434,12 +434,24 @@ export const ArcaneArena: React.FC = () => {
 
   const handleResetToLobby = useCallback(() => {
     if (!currentRoomId) return;
-    update(ref(db, `rooms/${currentRoomId}`), { 
-      status: 'waiting',
-      matchWinner: null,
-      lastWinner: null,
-      roundWins: {},
-      draws: 0
+    const roomRef = ref(db, `rooms/${currentRoomId}`);
+    
+    runTransaction(roomRef, (room) => {
+      if (!room) return room;
+      room.status = 'waiting';
+      room.matchWinner = null;
+      room.lastWinner = null;
+      room.roundWins = {};
+      room.draws = 0;
+      
+      if (room.players) {
+        Object.keys(room.players).forEach(id => {
+          room.players[id].hp = PLAYER_MAX_HP;
+          room.players[id].ammo = PLAYER_MAX_AMMO;
+          room.players[id].isReloading = false;
+        });
+      }
+      return room;
     });
   }, [currentRoomId, db]);
 

@@ -18,7 +18,7 @@ import {
   PLAYER_COLLISION_RADIUS
 } from '@/lib/game-types';
 import { useDatabase } from '@/firebase';
-import { ref, onChildAdded, onChildRemoved } from 'firebase/database';
+import { ref, onChildAdded, onChildRemoved, remove } from 'firebase/database';
 
 interface DamageIndicator {
   id: string;
@@ -117,6 +117,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     playerStateRef.current = localPlayer;
     const dx = localPlayer.x - renderLocalPlayerRef.current.x;
     const dy = localPlayer.y - renderLocalPlayerRef.current.y;
+    // Immediate snap if lag is huge
     if (Math.sqrt(dx * dx + dy * dy) > 100) {
       renderLocalPlayerRef.current.x = localPlayer.x;
       renderLocalPlayerRef.current.y = localPlayer.y;
@@ -293,7 +294,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const newAmmo = player.ammo - 1;
     const updates: Partial<PlayerState> = { ammo: newAmmo, angle };
     
-    // Automatic reload
     if (newAmmo === 0) {
       updates.isReloading = true;
     }
@@ -389,14 +389,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         const target = remoteTargetsRef.current[p.id];
         const current = interpolatedRemotesRef.current[p.id];
         if (target && current) {
-          const t = 1 - Math.pow(0.001, deltaTime); 
+          // Softer lerp for better look at 30Hz updates
+          const t = 1 - Math.pow(0.05, deltaTime); 
           current.x = lerp(current.x, target.x, t);
           current.y = lerp(current.y, target.y, t);
           current.angle = lerpAngle(current.angle, target.angle, t);
         }
       });
 
-      // Local Reload Check
       if (player.isReloading && reloadStartTime > 0) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
           onPlayerUpdate({ isReloading: false, ammo: PLAYER_MAX_AMMO });
@@ -422,15 +422,16 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         const dx = p.vx * deltaTime;
         const dy = p.vy * deltaTime;
         const stepDist = Math.sqrt(dx * dx + dy * dy);
-        const newDist = p.distanceTraveled + stepDist;
+        const newDist = (p.distanceTraveled || 0) + stepDist;
         
-        if (newDist > PROJECTILE_MAX_RANGE_PX) return { ...p, active: false };
+        let nowActive = true;
+        if (newDist > PROJECTILE_MAX_RANGE_PX) nowActive = false;
 
         const nextX = p.x + dx;
         const nextY = p.y + dy;
 
         if (Math.sqrt(nextX * nextX + nextY * nextY) > ARENA_RADIUS_PX - 5) {
-          return { ...p, active: false };
+          nowActive = false;
         }
 
         if (p.ownerId === player.id) {
@@ -449,10 +450,15 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
             }
           });
 
-          if (isHit) return { ...p, active: false };
+          if (isHit) nowActive = false;
+          
+          // Cleanup from DB if hit wall or max range
+          if (!nowActive && !isHit) {
+            remove(ref(db, `rooms/${roomId}/projectiles/${p.id}`));
+          }
         }
 
-        return { ...p, x: nextX, y: nextY, distanceTraveled: newDist };
+        return { ...p, x: nextX, y: nextY, distanceTraveled: newDist, active: nowActive };
       }).filter(p => p.active);
 
       render();
@@ -657,7 +663,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     animationFrameId = requestAnimationFrame(update);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [reloadStartTime, onPlayerUpdate, onEnemyHit, onShoot, isTeamMode, spawnSmokeParticles, isLocked]);
+  }, [reloadStartTime, onPlayerUpdate, onEnemyHit, onShoot, isTeamMode, spawnSmokeParticles, isLocked, roomId, db]);
 
   return (
     <div 
