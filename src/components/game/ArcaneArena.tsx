@@ -18,7 +18,7 @@ import {
   ARENA_RADIUS_PX
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
-import { useDatabase, useAuth, useUser, useDbList } from '@/firebase';
+import { useDatabase, useAuth, useDbList, useUser } from '@/firebase';
 import { 
   ref, 
   onValue, 
@@ -153,7 +153,7 @@ export const ArcaneArena: React.FC = () => {
     setShowScoreboard(false);
   }, [currentRoomId, localPlayer, db]);
 
-  // Round referee logic for the Host
+  // Authoritative Round referee logic for the Host
   useEffect(() => {
     if (!currentRoomId || !user || !currentRoom || currentRoom.hostId !== user.uid) return;
     if (currentRoom.status !== 'playing') return;
@@ -219,20 +219,33 @@ export const ArcaneArena: React.FC = () => {
           return room;
         });
 
+        // Round reset logic - authoritative position assignment
         setTimeout(() => {
           const resetRef = ref(db, `rooms/${currentRoomId}`);
           runTransaction(resetRef, (room) => {
             if (!room || room.status === 'game-over' || room.status === 'waiting') return room;
             
+            const nextStartTime = Date.now() + 3000;
             room.status = 'playing';
-            room.startTime = Date.now() + 3000;
-            room.roundStartTime = Date.now() + 3000;
+            room.startTime = nextStartTime;
+            room.roundStartTime = nextStartTime;
             
             if (room.players) {
-              Object.keys(room.players).forEach(id => {
+              const playerIds = Object.keys(room.players).sort();
+              const total = playerIds.length;
+              const seedRotation = (nextStartTime % 1000) / 1000 * Math.PI * 2;
+              const angleStep = (Math.PI * 2) / total;
+              const spawnDist = ARENA_RADIUS_PX * 0.65;
+
+              playerIds.forEach((id, index) => {
+                const angle = seedRotation + (index * angleStep);
                 room.players[id].hp = PLAYER_MAX_HP;
                 room.players[id].ammo = PLAYER_MAX_AMMO;
                 room.players[id].isReloading = false;
+                room.players[id].x = Math.cos(angle) * spawnDist;
+                room.players[id].y = Math.sin(angle) * spawnDist;
+                room.players[id].angle = angle;
+                room.players[id].lastUpdated = Date.now();
               });
             }
             return room;
@@ -243,34 +256,6 @@ export const ArcaneArena: React.FC = () => {
 
     return () => clearInterval(interval);
   }, [currentRoom?.status, currentRoomId, user?.uid, localPlayer, remotePlayers, db, currentRoom?.roundStartTime, currentRoom?.hostId]);
-
-  useEffect(() => {
-    if (currentRoom?.status === 'playing' && localPlayer && currentRoom.startTime) {
-      const remaining = currentRoom.startTime - Date.now();
-      if (remaining > 0 && remaining < 3500) {
-        const players = [localPlayer, ...remotePlayers].sort((a, b) => a.id.localeCompare(b.id));
-        const total = players.length;
-        const myIndex = players.findIndex(p => p.id === localPlayer.id);
-        
-        const seedRotation = (currentRoom.startTime % 1000) / 1000 * Math.PI * 2;
-        const angleStep = (Math.PI * 2) / total;
-        const angle = seedRotation + (myIndex * angleStep);
-        
-        const spawnDist = ARENA_RADIUS_PX * 0.65;
-        const spawnX = Math.cos(angle) * spawnDist;
-        const spawnY = Math.sin(angle) * spawnDist;
-
-        update(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`), {
-          x: spawnX,
-          y: spawnY,
-          hp: PLAYER_MAX_HP,
-          ammo: PLAYER_MAX_AMMO,
-          isReloading: false,
-          lastUpdated: Date.now()
-        });
-      }
-    }
-  }, [currentRoom?.status, currentRoom?.startTime, localPlayer?.id, currentRoomId, db, remotePlayers.length]);
 
   useEffect(() => {
     if (!currentRoomId || !user) return;
@@ -316,7 +301,9 @@ export const ArcaneArena: React.FC = () => {
               prev.team !== data.team || 
               prev.ammo !== data.ammo || 
               prev.status !== data.status ||
-              prev.isReloading !== data.isReloading;
+              prev.isReloading !== data.isReloading ||
+              // Snap if server forces a position (like match start)
+              Math.abs(prev.x - data.x) > 50 || Math.abs(prev.y - data.y) > 50;
 
             if (essentialChanged) {
               if (data.hp < prev.hp) {
@@ -325,6 +312,8 @@ export const ArcaneArena: React.FC = () => {
               }
               return { 
                 ...prev, 
+                x: data.x,
+                y: data.y,
                 hp: data.hp, 
                 team: data.team, 
                 ammo: data.ammo, 
@@ -424,30 +413,39 @@ export const ArcaneArena: React.FC = () => {
   const handleStartGame = useCallback(async () => {
     if (!currentRoomId) return;
     
-    // Set all players to 'arena' status
-    const playersRef = ref(db, `rooms/${currentRoomId}/players`);
-    const snapshot = await get(playersRef);
-    const players = snapshot.val();
-    
-    if (players) {
-      const playerUpdates: any = {};
-      Object.keys(players).forEach(id => {
-        playerUpdates[`${id}/status`] = 'arena';
-        playerUpdates[`${id}/hp`] = PLAYER_MAX_HP;
-        playerUpdates[`${id}/ammo`] = PLAYER_MAX_AMMO;
-        playerUpdates[`${id}/isReloading`] = false;
-      });
-      await update(playersRef, playerUpdates);
-    }
+    const roomRef = ref(db, `rooms/${currentRoomId}`);
+    await runTransaction(roomRef, (room) => {
+      if (!room) return room;
+      
+      const startTime = Date.now() + 3000;
+      room.status = 'playing';
+      room.startTime = startTime;
+      room.roundStartTime = startTime;
+      room.roundWins = {};
+      room.draws = 0;
+      room.matchWinner = null;
+      room.lastWinner = null;
 
-    update(ref(db, `rooms/${currentRoomId}`), { 
-      status: 'playing',
-      startTime: Date.now() + 3000,
-      roundStartTime: Date.now() + 3000,
-      roundWins: {},
-      draws: 0,
-      matchWinner: null,
-      lastWinner: null
+      if (room.players) {
+        const playerIds = Object.keys(room.players).sort();
+        const total = playerIds.length;
+        const seedRotation = (startTime % 1000) / 1000 * Math.PI * 2;
+        const angleStep = (Math.PI * 2) / total;
+        const spawnDist = ARENA_RADIUS_PX * 0.65;
+
+        playerIds.forEach((id, index) => {
+          const angle = seedRotation + (index * angleStep);
+          room.players[id].status = 'arena';
+          room.players[id].hp = PLAYER_MAX_HP;
+          room.players[id].ammo = PLAYER_MAX_AMMO;
+          room.players[id].isReloading = false;
+          room.players[id].x = Math.cos(angle) * spawnDist;
+          room.players[id].y = Math.sin(angle) * spawnDist;
+          room.players[id].angle = angle;
+          room.players[id].lastUpdated = Date.now();
+        });
+      }
+      return room;
     });
   }, [currentRoomId, db]);
 

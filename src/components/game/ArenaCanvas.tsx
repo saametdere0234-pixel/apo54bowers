@@ -355,7 +355,27 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       });
 
-      if (!isLocked()) {
+      // SYNC LOCK: During countdown, snap all visuals to DB coordinates to fix desync
+      const isCountingDown = roomStatusRef.current === 'playing' && matchStartTimeRef.current && Date.now() < matchStartTimeRef.current;
+      
+      if (isCountingDown) {
+        // Snap local visual to DB state
+        renderLocalPlayerRef.current.x = player.x;
+        renderLocalPlayerRef.current.y = player.y;
+        renderLocalPlayerRef.current.angle = player.angle;
+
+        // Snap all remotes to DB state
+        remotePlayersStateRef.current.forEach(p => {
+          const interp = interpolatedRemotesRef.current[p.id];
+          if (interp) {
+            interp.x = p.x;
+            interp.y = p.y;
+            interp.angle = p.angle;
+          }
+        });
+        
+        setTargetDashPos(null);
+      } else if (!isLocked()) {
         const targetDash = targetDashRef.current;
         if (targetDash && player.hp > 0) {
           const dx = targetDash.x - renderLocalPlayerRef.current.x;
@@ -393,18 +413,19 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Smooth out remote player movement with improved interpolation
-      remotePlayersStateRef.current.forEach(p => {
-        const target = remoteTargetsRef.current[p.id];
-        const current = interpolatedRemotesRef.current[p.id];
-        if (target && current) {
-          // Use a higher responsiveness factor for better PvP feel
-          const t = 1 - Math.pow(0.01, deltaTime); 
-          current.x = lerp(current.x, target.x, t);
-          current.y = lerp(current.y, target.y, t);
-          current.angle = lerpAngle(current.angle, target.angle, t);
-        }
-      });
+      // Smooth out remote player movement with interpolation (unless snapping)
+      if (!isCountingDown) {
+        remotePlayersStateRef.current.forEach(p => {
+          const target = remoteTargetsRef.current[p.id];
+          const current = interpolatedRemotesRef.current[p.id];
+          if (target && current) {
+            const t = 1 - Math.pow(0.01, deltaTime); 
+            current.x = lerp(current.x, target.x, t);
+            current.y = lerp(current.y, target.y, t);
+            current.angle = lerpAngle(current.angle, target.angle, t);
+          }
+        });
+      }
 
       if (player.isReloading && reloadStartTime > 0) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
