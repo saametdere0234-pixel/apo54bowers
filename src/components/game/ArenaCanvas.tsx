@@ -38,6 +38,13 @@ interface Particle {
   color: string;
 }
 
+interface InterpolatedPlayer {
+  id: string;
+  x: number;
+  y: number;
+  angle: number;
+}
+
 interface ArenaCanvasProps {
   roomId: string;
   localPlayer: PlayerState;
@@ -52,6 +59,14 @@ interface ArenaCanvasProps {
   matchStartTime?: number;
   roomStatus?: string;
 }
+
+const lerp = (start: number, end: number, t: number) => start + (end - start) * t;
+
+// Smooth out angle wrapping for lerp
+const lerpAngle = (start: number, end: number, t: number) => {
+  const diff = ((end - start + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+  return start + diff * t;
+};
 
 export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({ 
   roomId,
@@ -76,12 +91,23 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const particlesRef = useRef<Particle[]>([]);
   const playerDeathHandledRef = useRef<Record<string, boolean>>({});
   
+  // High performance visual state refs
+  const renderLocalPlayerRef = useRef<InterpolatedPlayer>({
+    id: localPlayer.id,
+    x: localPlayer.x,
+    y: localPlayer.y,
+    angle: localPlayer.angle
+  });
+  
+  const remoteTargetsRef = useRef<Record<string, PlayerState>>({});
+  const interpolatedRemotesRef = useRef<Record<string, InterpolatedPlayer>>({});
+
   const [targetDashPos, setTargetDashPos] = useState<{x: number, y: number} | null>(null);
   const [isAiming, setIsAiming] = useState(false);
   const [aimAngle, setAimAngle] = useState(0);
 
-  const playerRef = useRef(localPlayer);
-  const remotePlayersRef = useRef(remotePlayers);
+  const playerStateRef = useRef(localPlayer);
+  const remotePlayersStateRef = useRef(remotePlayers);
   const targetDashRef = useRef(targetDashPos);
   const isAimingRef = useRef(false);
   const aimAngleRef = useRef(0);
@@ -90,11 +116,26 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const roomStatusRef = useRef(roomStatus);
 
   useEffect(() => {
-    playerRef.current = localPlayer;
+    playerStateRef.current = localPlayer;
+    // Keep internal logical state consistent with visual state
+    // but only if the jump is significant (e.g. initial spawn or death reset)
+    const dx = localPlayer.x - renderLocalPlayerRef.current.x;
+    const dy = localPlayer.y - renderLocalPlayerRef.current.y;
+    if (Math.sqrt(dx * dx + dy * dy) > 100) {
+      renderLocalPlayerRef.current.x = localPlayer.x;
+      renderLocalPlayerRef.current.y = localPlayer.y;
+    }
   }, [localPlayer]);
 
   useEffect(() => {
-    remotePlayersRef.current = remotePlayers;
+    remotePlayersStateRef.current = remotePlayers;
+    // Update target positions for interpolation
+    remotePlayers.forEach(p => {
+      remoteTargetsRef.current[p.id] = p;
+      if (!interpolatedRemotesRef.current[p.id]) {
+        interpolatedRemotesRef.current[p.id] = { id: p.id, x: p.x, y: p.y, angle: p.angle };
+      }
+    });
   }, [remotePlayers]);
 
   useEffect(() => {
@@ -190,8 +231,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const centerY = rect.height / 2;
     
     return {
-      x: (screenX - rect.left) - centerX + playerRef.current.x,
-      y: (screenY - rect.top) - centerY + playerRef.current.y
+      x: (screenX - rect.left) - centerX + renderLocalPlayerRef.current.x,
+      y: (screenY - rect.top) - centerY + renderLocalPlayerRef.current.y
     };
   }, []);
 
@@ -204,10 +245,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
-    if (isLocked() || playerRef.current.hp <= 0) return;
+    if (isLocked() || playerStateRef.current.hp <= 0) return;
     const worldPos = screenToWorld(e.clientX, e.clientY);
-    const dx = worldPos.x - playerRef.current.x;
-    const dy = worldPos.y - playerRef.current.y;
+    const dx = worldPos.x - renderLocalPlayerRef.current.x;
+    const dy = worldPos.y - renderLocalPlayerRef.current.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
 
     if (dist <= DASH_RADIUS_PX) {
@@ -215,22 +256,22 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     } else {
       const angle = Math.atan2(dy, dx);
       setTargetDashPos({
-        x: playerRef.current.x + Math.cos(angle) * DASH_RADIUS_PX,
-        y: playerRef.current.y + Math.sin(angle) * DASH_RADIUS_PX
+        x: renderLocalPlayerRef.current.x + Math.cos(angle) * DASH_RADIUS_PX,
+        y: renderLocalPlayerRef.current.y + Math.sin(angle) * DASH_RADIUS_PX
       });
     }
   }, [screenToWorld, isLocked]);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    if (isLocked() || e.button !== 0 || playerRef.current.hp <= 0) return;
-    const player = playerRef.current;
+    if (isLocked() || e.button !== 0 || playerStateRef.current.hp <= 0) return;
+    const player = playerStateRef.current;
     if (player.ammo <= 0 || player.isReloading) return;
     
     if (Date.now() - lastShotTime < SHOT_COOLDOWN_MS) return;
 
     setIsAiming(true);
     const worldPos = screenToWorld(e.clientX, e.clientY);
-    const angle = Math.atan2(worldPos.y - player.y, worldPos.x - player.x);
+    const angle = Math.atan2(worldPos.y - renderLocalPlayerRef.current.y, worldPos.x - renderLocalPlayerRef.current.x);
     setAimAngle(angle);
     onPlayerUpdate({ angle });
   }, [lastShotTime, screenToWorld, onPlayerUpdate, isLocked]);
@@ -241,13 +282,13 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       return;
     }
 
-    const player = playerRef.current;
+    const player = playerStateRef.current;
     const angle = aimAngleRef.current;
 
     onShoot({
       ownerId: player.id,
-      x: player.x,
-      y: player.y,
+      x: renderLocalPlayerRef.current.x,
+      y: renderLocalPlayerRef.current.y,
       vx: Math.cos(angle) * PROJECTILE_SPEED,
       vy: Math.sin(angle) * PROJECTILE_SPEED,
       startTime: Date.now(),
@@ -265,10 +306,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   }, [onShoot, onPlayerUpdate, isLocked]);
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
-    if (isLocked() || playerRef.current.hp <= 0) return;
+    if (isLocked() || playerStateRef.current.hp <= 0) return;
     const worldPos = screenToWorld(e.clientX, e.clientY);
-    const player = playerRef.current;
-    const angle = Math.atan2(worldPos.y - player.y, worldPos.x - player.x);
+    const angle = Math.atan2(worldPos.y - renderLocalPlayerRef.current.y, worldPos.x - renderLocalPlayerRef.current.x);
     
     if (isAimingRef.current) {
       setAimAngle(angle);
@@ -279,7 +319,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isLocked()) return;
-      const player = playerRef.current;
+      const player = playerStateRef.current;
       if (player.hp <= 0) return;
       if (e.key.toLowerCase() === 'r' && !player.isReloading && player.ammo < PLAYER_MAX_AMMO) {
         onPlayerUpdate({ isReloading: true });
@@ -295,13 +335,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     const update = (timestamp: number) => {
       if (!lastTimestamp) lastTimestamp = timestamp;
-      const deltaTime = (timestamp - lastTimestamp) / 1000;
+      const deltaTime = Math.min(0.1, (timestamp - lastTimestamp) / 1000);
       lastTimestamp = timestamp;
 
-      const player = playerRef.current;
-      const allPlayers = [playerRef.current, ...remotePlayersRef.current];
+      const player = playerStateRef.current;
+      const allPlayersState = [playerStateRef.current, ...remotePlayersStateRef.current];
 
-      allPlayers.forEach(p => {
+      // Handle death effects
+      allPlayersState.forEach(p => {
         if (p.hp <= 0 && !playerDeathHandledRef.current[p.id]) {
           playerDeathHandledRef.current[p.id] = true;
           spawnSmokeParticles(p.x, p.y);
@@ -310,22 +351,25 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       });
 
+      // Update Local Player visuals (Optimistic UI)
       if (!isLocked()) {
         const targetDash = targetDashRef.current;
         if (targetDash && player.hp > 0) {
-          const dx = targetDash.x - player.x;
-          const dy = targetDash.y - player.y;
+          const dx = targetDash.x - renderLocalPlayerRef.current.x;
+          const dy = targetDash.y - renderLocalPlayerRef.current.y;
           const dist = Math.sqrt(dx * dx + dy * dy);
 
           if (dist < 2) {
+            renderLocalPlayerRef.current.x = targetDash.x;
+            renderLocalPlayerRef.current.y = targetDash.y;
             onPlayerUpdate({ x: targetDash.x, y: targetDash.y });
             setTargetDashPos(null);
           } else {
             const dashAngle = Math.atan2(dy, dx);
             const moveDist = DASH_SPEED * deltaTime;
             const ratio = moveDist / dist;
-            let newX = player.x + dx * Math.min(ratio, 1);
-            let newY = player.y + dy * Math.min(ratio, 1);
+            let newX = renderLocalPlayerRef.current.x + dx * Math.min(ratio, 1);
+            let newY = renderLocalPlayerRef.current.y + dy * Math.min(ratio, 1);
             
             const d = Math.sqrt(newX * newX + newY * newY);
             if (d >= ARENA_RADIUS_PX - 27) {
@@ -334,23 +378,46 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
               newY = Math.sin(a) * (ARENA_RADIUS_PX - 32);
               setTargetDashPos(null);
             }
+            
+            renderLocalPlayerRef.current.x = newX;
+            renderLocalPlayerRef.current.y = newY;
+            renderLocalPlayerRef.current.angle = dashAngle;
+            
             onPlayerUpdate({ x: newX, y: newY, angle: dashAngle });
           }
+        } else if (player.hp > 0 && isAimingRef.current) {
+          renderLocalPlayerRef.current.angle = aimAngleRef.current;
         }
       }
 
+      // Interpolate Remote Players
+      remotePlayersStateRef.current.forEach(p => {
+        const target = remoteTargetsRef.current[p.id];
+        const current = interpolatedRemotesRef.current[p.id];
+        if (target && current) {
+          // Adjust lerp factor based on frame rate (approx 0.15 at 60fps)
+          const t = 1 - Math.pow(0.001, deltaTime); 
+          current.x = lerp(current.x, target.x, t);
+          current.y = lerp(current.y, target.y, t);
+          current.angle = lerpAngle(current.angle, target.angle, t);
+        }
+      });
+
+      // Reloading sync
       if (player.isReloading && reloadStartTime > 0) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
           onPlayerUpdate({ isReloading: false, ammo: PLAYER_MAX_AMMO });
         }
       }
 
+      // HUD Indicators
       indicatorsRef.current = indicatorsRef.current.map(ind => ({
         ...ind,
         y: ind.y - 50 * deltaTime,
         life: ind.life - deltaTime * 1.5
       })).filter(ind => ind.life > 0);
 
+      // Particles
       particlesRef.current = particlesRef.current.map(p => ({
         ...p,
         x: p.x + p.vx * deltaTime,
@@ -359,6 +426,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         size: p.size * (1 + deltaTime * 0.2)
       })).filter(p => p.life > 0);
 
+      // Projectiles
       projectilesRef.current = projectilesRef.current.map(p => {
         if (!p.active) return p;
         const dx = p.vx * deltaTime;
@@ -377,14 +445,15 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
         if (p.ownerId === player.id) {
           let isHit = false;
-          remotePlayersRef.current.forEach(rp => {
+          remotePlayersStateRef.current.forEach(rp => {
             if (isHit || rp.hp <= 0) return;
             if (isTeamMode && player.team === rp.team) return;
 
-            const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
+            const enemyPos = interpolatedRemotesRef.current[rp.id] || rp;
+            const distToEnemy = Math.sqrt(Math.pow(nextX - enemyPos.x, 2) + Math.pow(nextY - enemyPos.y, 2));
             if (distToEnemy < PLAYER_COLLISION_RADIUS) {
               isHit = true;
-              const distToShooter = Math.sqrt(Math.pow(player.x - rp.x, 2) + Math.pow(player.y - rp.y, 2));
+              const distToShooter = Math.sqrt(Math.pow(renderLocalPlayerRef.current.x - enemyPos.x, 2) + Math.pow(renderLocalPlayerRef.current.y - enemyPos.y, 2));
               const damage = distToShooter <= DASH_RADIUS_PX ? 2 : 1;
               onEnemyHit(rp.id, damage, p.id, nextX, nextY);
             }
@@ -406,8 +475,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      const player = playerRef.current;
-      const remotes = remotePlayersRef.current;
+      const localP = renderLocalPlayerRef.current;
+      const localState = playerStateRef.current;
+      const remotes = remotePlayersStateRef.current;
 
       if (containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
@@ -423,7 +493,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
-      ctx.translate(centerX - player.x, centerY - player.y);
+      ctx.translate(centerX - localP.x, centerY - localP.y);
 
       // Arena Circle
       ctx.beginPath();
@@ -448,13 +518,13 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       }
 
       // Aim Line
-      if (isAimingRef.current && player.hp > 0 && !isLocked()) {
+      if (isAimingRef.current && localState.hp > 0 && !isLocked()) {
         ctx.beginPath();
         ctx.setLineDash([12, 12]);
-        ctx.moveTo(player.x, player.y);
+        ctx.moveTo(localP.x, localP.y);
         ctx.lineTo(
-          player.x + Math.cos(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX,
-          player.y + Math.sin(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX
+          localP.x + Math.cos(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX,
+          localP.y + Math.sin(aimAngleRef.current) * PROJECTILE_MAX_RANGE_PX
         );
         ctx.strokeStyle = '#FFC107';
         ctx.lineWidth = 6;
@@ -464,10 +534,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       }
 
       // Dash Range
-      if (player.hp > 0 && !isLocked()) {
+      if (localState.hp > 0 && !isLocked()) {
         ctx.beginPath();
         ctx.setLineDash([10, 15]);
-        ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
+        ctx.arc(localP.x, localP.y, DASH_RADIUS_PX, 0, Math.PI * 2);
         ctx.strokeStyle = '#FF4081';
         ctx.lineWidth = 4;
         ctx.stroke();
@@ -498,13 +568,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       });
 
       remotes.forEach(p => {
-        if (p.hp > 0) {
-          drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp, p.color, p.team);
+        const interp = interpolatedRemotesRef.current[p.id];
+        if (p.hp > 0 && interp) {
+          drawPlayer(ctx, interp.x, interp.y, p.nickname, false, interp.angle, p.hp, p.color, p.team);
         }
       });
 
-      if (player.hp > 0) {
-        drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color, player.team);
+      if (localState.hp > 0) {
+        drawPlayer(ctx, localP.x, localP.y, localState.nickname, true, localP.angle, localState.hp, localState.color, localState.team);
       }
 
       indicatorsRef.current.forEach(ind => {

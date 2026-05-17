@@ -49,6 +49,7 @@ export const ArcaneArena: React.FC = () => {
   
   const lastHpRef = useRef<number>(PLAYER_MAX_HP);
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const lastSyncTimeRef = useRef<number>(0);
 
   const { data: rooms } = useDbList<RoomData>('rooms');
   const currentRoom = rooms?.find(r => r.id === currentRoomId);
@@ -254,8 +255,6 @@ export const ArcaneArena: React.FC = () => {
         const total = players.length;
         const myIndex = players.findIndex(p => p.id === localPlayer.id);
         
-        // Calculate even spacing around the circle
-        // Use startTime as a shared seed for random rotation so everyone agrees on positions
         const seedRotation = (currentRoom.startTime % 1000) / 1000 * Math.PI * 2;
         const angleStep = (Math.PI * 2) / total;
         const angle = seedRotation + (myIndex * angleStep);
@@ -312,32 +311,44 @@ export const ArcaneArena: React.FC = () => {
       }
 
       const others: PlayerState[] = [];
+      const now = Date.now();
+      
       Object.keys(val).forEach(id => {
         const data = val[id] as PlayerState;
         if (id === user.uid) {
           setLocalPlayer(prev => {
             if (!prev) return data;
-            const dist = Math.sqrt(data.x * data.x + data.y * data.y);
-            if (dist >= ARENA_RADIUS_PX) {
-              const angle = Math.atan2(data.y, data.x);
-              data.x = Math.cos(angle) * (ARENA_RADIUS_PX - 5);
-              data.y = Math.sin(angle) * (ARENA_RADIUS_PX - 5);
-            }
+            
+            // Only update essential state properties to avoid re-rendering entire UI on every coordinate change
+            const essentialChanged = 
+              prev.hp !== data.hp || 
+              prev.team !== data.team || 
+              prev.ammo !== data.ammo || 
+              prev.isReloading !== data.isReloading;
 
-            if (prev.hp !== data.hp || prev.team !== data.team) {
+            if (essentialChanged) {
               if (data.hp < prev.hp) {
                 setShowDamageFlash(true);
                 setTimeout(() => setShowDamageFlash(false), 200);
               }
-              return { ...prev, hp: data.hp, team: data.team, x: data.x, y: data.y };
+              // Keep non-visual properties synced
+              return { 
+                ...prev, 
+                hp: data.hp, 
+                team: data.team, 
+                ammo: data.ammo, 
+                isReloading: data.isReloading 
+              };
             }
-            return { ...prev, x: data.x, y: data.y };
+            return prev;
           });
           lastHpRef.current = data.hp;
         } else {
           others.push(data);
         }
       });
+      
+      // Update remote players state
       setRemotePlayers(others);
     });
 
@@ -348,15 +359,6 @@ export const ArcaneArena: React.FC = () => {
     setLocalPlayer(prev => {
       if (!prev) return null;
       
-      if (updateData.x !== undefined && updateData.y !== undefined) {
-        const dist = Math.sqrt(updateData.x * updateData.x + updateData.y * updateData.y);
-        if (dist >= ARENA_RADIUS_PX) {
-          const angle = Math.atan2(updateData.y, updateData.x);
-          updateData.x = Math.cos(angle) * (ARENA_RADIUS_PX - 5);
-          updateData.y = Math.sin(angle) * (ARENA_RADIUS_PX - 5);
-        }
-      }
-
       const newState = { ...prev, ...updateData, lastUpdated: Date.now() };
       
       if (updateData.isReloading === true && !prev.isReloading) {
@@ -365,22 +367,22 @@ export const ArcaneArena: React.FC = () => {
         setReloadStartTime(0);
       }
 
-      if (!updateTimeoutRef.current) {
-        updateTimeoutRef.current = setTimeout(() => {
-          if (currentRoomId) {
-            const playerRef = ref(db, `rooms/${currentRoomId}/players/${prev.id}`);
-            update(playerRef, { 
-              x: newState.x, 
-              y: newState.y, 
-              angle: newState.angle,
-              hp: newState.hp,
-              ammo: newState.ammo,
-              isReloading: newState.isReloading,
-              lastUpdated: Date.now()
-            });
-          }
-          updateTimeoutRef.current = null;
-        }, 33);
+      // Throttle database writes to ~30Hz
+      const now = Date.now();
+      if (now - lastSyncTimeRef.current > 33) {
+        if (currentRoomId) {
+          const playerRef = ref(db, `rooms/${currentRoomId}/players/${prev.id}`);
+          update(playerRef, { 
+            x: newState.x, 
+            y: newState.y, 
+            angle: newState.angle,
+            hp: newState.hp,
+            ammo: newState.ammo,
+            isReloading: newState.isReloading,
+            lastUpdated: now
+          });
+          lastSyncTimeRef.current = now;
+        }
       }
 
       return newState;
