@@ -136,7 +136,7 @@ export const ArcaneArena: React.FC = () => {
       if (!prev) return null;
       const newState = { ...prev, ...updateData, lastUpdated: Date.now() };
       
-      if (updateData.isReloading === true) {
+      if (updateData.isReloading === true && !prev.isReloading) {
         setReloadStartTime(Date.now());
       } else if (updateData.isReloading === false) {
         setReloadStartTime(0);
@@ -223,10 +223,6 @@ export const ArcaneArena: React.FC = () => {
     return <Lobby onJoin={handleJoinGame} />;
   }
 
-  const reloadProgress = localPlayer.isReloading 
-    ? Math.min(1, (Date.now() - reloadStartTime) / RELOAD_TIME_MS) 
-    : 0;
-
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-background">
       <div className={cn(
@@ -238,11 +234,16 @@ export const ArcaneArena: React.FC = () => {
         "fixed inset-0 pointer-events-none z-[60] transition-opacity duration-200 bg-destructive/20",
         showDamageFlash ? "opacity-100" : "opacity-0"
       )} />
+
+      {localPlayer.hp <= 0 && (
+        <div className="fixed inset-0 bg-black/40 z-[70] pointer-events-none animate-in fade-in duration-1000" />
+      )}
       
       <ArenaCanvas 
         roomId={currentRoomId!}
         localPlayer={localPlayer} 
         remotePlayers={remotePlayers} 
+        reloadStartTime={reloadStartTime}
         onPlayerUpdate={updateLocalPlayer} 
         onShoot={handleShoot}
         onEnemyHit={handleEnemyHit}
@@ -251,7 +252,7 @@ export const ArcaneArena: React.FC = () => {
       <HUD 
         player={localPlayer} 
         remotePlayers={remotePlayers}
-        reloadProgress={reloadProgress}
+        reloadStartTime={reloadStartTime}
         showScoreboard={showScoreboard}
       />
     </div>

@@ -32,6 +32,7 @@ interface ArenaCanvasProps {
   roomId: string;
   localPlayer: PlayerState;
   remotePlayers: PlayerState[];
+  reloadStartTime: number;
   onPlayerUpdate: (update: Partial<PlayerState>) => void;
   onShoot: (projectile: Omit<Projectile, 'id' | 'distanceTraveled' | 'active'>) => void;
   onEnemyHit: (id: string, damage: number, projectileId: string, x: number, y: number) => void;
@@ -41,6 +42,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   roomId,
   localPlayer, 
   remotePlayers, 
+  reloadStartTime,
   onPlayerUpdate,
   onShoot,
   onEnemyHit
@@ -52,7 +54,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const projectilesRef = useRef<Projectile[]>([]);
   const indicatorsRef = useRef<DamageIndicator[]>([]);
   const [lastShotTime, setLastShotTime] = useState(0);
-  const [reloadStartTime, setReloadStartTime] = useState(0);
   const [targetDashPos, setTargetDashPos] = useState<{x: number, y: number} | null>(null);
   
   const [isAiming, setIsAiming] = useState(false);
@@ -91,12 +92,11 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     
     const unsubAdded = onChildAdded(hitsRef, (snapshot) => {
       const hit = snapshot.val() as CombatHit;
-      // Only show hits that are recent (e.g., within 5 seconds) to avoid historical clutter
       if (Date.now() - hit.timestamp < 5000) {
         indicatorsRef.current.push({
           id: hit.id,
           x: hit.x,
-          y: hit.y - 30, // Start slightly above impact
+          y: hit.y - 30,
           value: hit.value,
           life: 1
         });
@@ -147,6 +147,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
+    if (playerRef.current.hp <= 0) return;
     const worldPos = screenToWorld(e.clientX, e.clientY);
     const dx = worldPos.x - playerRef.current.x;
     const dy = worldPos.y - playerRef.current.y;
@@ -164,7 +165,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   }, [screenToWorld]);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || playerRef.current.hp <= 0) return;
     const player = playerRef.current;
     if (player.ammo <= 0 || player.isReloading) return;
     
@@ -200,7 +201,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     onPlayerUpdate({ ammo: newAmmo, angle });
 
     if (newAmmo === 0) {
-      setReloadStartTime(now);
       onPlayerUpdate({ isReloading: true });
     }
 
@@ -208,6 +208,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   }, [onShoot, onPlayerUpdate]);
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
+    if (playerRef.current.hp <= 0) return;
     const worldPos = screenToWorld(e.clientX, e.clientY);
     const player = playerRef.current;
     const angle = Math.atan2(worldPos.y - player.y, worldPos.x - player.x);
@@ -221,8 +222,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const player = playerRef.current;
+      if (player.hp <= 0) return;
       if (e.key.toLowerCase() === 'r' && !player.isReloading && player.ammo < PLAYER_MAX_AMMO) {
-        setReloadStartTime(Date.now());
         onPlayerUpdate({ isReloading: true });
       }
     };
@@ -243,7 +244,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const targetDash = targetDashRef.current;
 
       // Dash movement
-      if (targetDash) {
+      if (targetDash && player.hp > 0) {
         const dx = targetDash.x - player.x;
         const dy = targetDash.y - player.y;
         const dist = Math.sqrt(dx * dx + dy * dy);
@@ -252,13 +253,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           onPlayerUpdate({ x: targetDash.x, y: targetDash.y });
           setTargetDashPos(null);
         } else {
+          const dashAngle = Math.atan2(dy, dx);
           const moveDist = DASH_SPEED * deltaTime;
           const ratio = moveDist / dist;
           const newX = player.x + dx * Math.min(ratio, 1);
           const newY = player.y + dy * Math.min(ratio, 1);
           
           if (Math.sqrt(newX * newX + newY * newY) < ARENA_RADIUS_PX) {
-             onPlayerUpdate({ x: newX, y: newY });
+             onPlayerUpdate({ x: newX, y: newY, angle: dashAngle });
           } else {
              setTargetDashPos(null);
           }
@@ -266,17 +268,17 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       }
 
       // Reloading
-      if (player.isReloading) {
+      if (player.isReloading && reloadStartTime > 0) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
           onPlayerUpdate({ isReloading: false, ammo: PLAYER_MAX_AMMO });
         }
       }
 
-      // Indicators Update (Server-synced but local animation)
+      // Indicators Update
       indicatorsRef.current = indicatorsRef.current.map(ind => ({
         ...ind,
-        y: ind.y - 50 * deltaTime, // Float up
-        life: ind.life - deltaTime * 1.5 // Fade out
+        y: ind.y - 50 * deltaTime,
+        life: ind.life - deltaTime * 1.5
       })).filter(ind => ind.life > 0);
 
       // Projectiles Update
@@ -296,7 +298,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           return { ...p, active: false };
         }
 
-        // Only the shooter detects the hit for authority
         if (p.ownerId === player.id) {
           let isHit = false;
           remotePlayersRef.current.forEach(rp => {
@@ -306,8 +307,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
               isHit = true;
               const distToShooter = Math.sqrt(Math.pow(player.x - rp.x, 2) + Math.pow(player.y - rp.y, 2));
               const damage = distToShooter <= DASH_RADIUS_PX ? 2 : 1;
-              
-              // Tell server about the hit
               onEnemyHit(rp.id, damage, p.id, nextX, nextY);
             }
           });
@@ -370,7 +369,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       }
 
       // Aim Trajectory
-      if (isAimingRef.current) {
+      if (isAimingRef.current && player.hp > 0) {
         ctx.beginPath();
         ctx.setLineDash([12, 12]);
         ctx.moveTo(player.x, player.y);
@@ -386,13 +385,15 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       }
 
       // Resonance Circle (DASH radius)
-      ctx.beginPath();
-      ctx.setLineDash([10, 15]);
-      ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
-      ctx.strokeStyle = '#FF4081';
-      ctx.lineWidth = 4;
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (player.hp > 0) {
+        ctx.beginPath();
+        ctx.setLineDash([10, 15]);
+        ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
+        ctx.strokeStyle = '#FF4081';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
 
       // Projectiles
       projectilesRef.current.forEach(p => {
@@ -416,13 +417,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
       if (player.hp > 0) {
         drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color);
-      } else {
-        ctx.globalAlpha = 0.3;
-        drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, 0, player.color);
-        ctx.globalAlpha = 1.0;
       }
 
-      // Damage Indicators (Server-synced)
+      // Damage Indicators
       indicatorsRef.current.forEach(ind => {
         ctx.save();
         ctx.font = `black ${28 + (1 - ind.life) * 15}px Space Grotesk`;
