@@ -5,16 +5,27 @@ import React, { useState, useEffect } from 'react';
 import { Heart, Zap, Loader2, Skull } from 'lucide-react';
 import { PlayerState, PLAYER_MAX_HP, PLAYER_MAX_AMMO, RELOAD_TIME_MS } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 
 interface HUDProps {
   player: PlayerState;
   remotePlayers: PlayerState[];
   reloadStartTime: number;
   showScoreboard: boolean;
+  showEscMenu: boolean;
+  onLeave: () => void;
   isTeamMode?: boolean;
 }
 
-export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime, showScoreboard, isTeamMode }) => {
+export const HUD: React.FC<HUDProps> = ({ 
+  player, 
+  remotePlayers, 
+  reloadStartTime, 
+  showScoreboard, 
+  showEscMenu,
+  onLeave,
+  isTeamMode 
+}) => {
   const allPlayers = [player, ...remotePlayers];
   const isDead = player.hp <= 0;
   const [localProgress, setLocalProgress] = useState(0);
@@ -42,7 +53,23 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
   const redTeam = allPlayers.filter(p => p.team === 'red');
 
   return (
-    <div className={cn("fixed inset-0 pointer-events-none p-6 transition-colors duration-1000", isDead && "bg-black/20")}>
+    <div className={cn("fixed inset-0 pointer-events-none p-6 transition-all duration-300", 
+      isDead && "bg-black/20",
+      showEscMenu && "bg-black/30"
+    )}>
+      {/* ESC Menu: Leave Button */}
+      {showEscMenu && (
+        <div className="absolute top-6 left-6 pointer-events-auto animate-in slide-in-from-top-4 duration-300">
+          <Button 
+            onClick={onLeave}
+            variant="destructive"
+            className="h-12 px-6 font-black cartoon-border cartoon-shadow uppercase italic text-lg hover:scale-105 active:scale-95 transition-transform"
+          >
+            Leave Game
+          </Button>
+        </div>
+      )}
+
       {isDead && (
         <div className="absolute inset-x-0 bottom-32 flex flex-col items-center justify-center animate-in slide-in-from-bottom-8 duration-500">
            <div className="flex flex-col items-center gap-4">
@@ -138,23 +165,21 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
         ) : <div />}
       </div>
 
+      {/* Sliding Scoreboard from Right */}
       {showScoreboard && (
-        <div className={cn(
-          "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex gap-8 pointer-events-auto",
-          !isTeamMode ? "w-80" : "w-[48rem]"
-        )}>
+        <div className="fixed top-1/2 right-6 -translate-y-1/2 flex flex-col gap-4 pointer-events-auto w-72 animate-in slide-in-from-right duration-300">
           {!isTeamMode ? (
-            <div className="flex-1 hud-bubble p-6 cartoon-shadow animate-in zoom-in-95 duration-300">
-              <h2 className="text-xl font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-black pb-2">Warriors</h2>
-              <div className="space-y-6">
+            <div className="hud-bubble p-5 cartoon-shadow">
+              <h2 className="text-lg font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-black pb-2">Warriors</h2>
+              <div className="space-y-4">
                 {allPlayers.map((p) => {
                   const pIsDead = p.hp <= 0;
                   return (
-                    <div key={p.id} className="space-y-2">
+                    <div key={p.id} className="space-y-1.5">
                       <div className="flex justify-between items-center">
                         <span 
                           className={cn(
-                            "text-sm font-black uppercase tracking-wide",
+                            "text-xs font-black uppercase tracking-wide",
                             pIsDead && "line-through opacity-40 decoration-4 decoration-destructive"
                           )}
                           style={{ color: !pIsDead ? p.color : undefined }}
@@ -162,13 +187,13 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
                           {p.nickname} {p.id === player.id && "⭐"}
                         </span>
                         {!pIsDead ? (
-                          <span className="text-xs font-black">{p.hp} HP</span>
+                          <span className="text-[10px] font-black">{p.hp} HP</span>
                         ) : (
-                          <span className="text-[10px] font-black text-destructive uppercase tracking-widest italic">Eliminated</span>
+                          <span className="text-[8px] font-black text-destructive uppercase tracking-widest italic">Eliminated</span>
                         )}
                       </div>
                       {!pIsDead && (
-                        <div className="h-3 w-full bg-muted cartoon-border rounded-full overflow-hidden">
+                        <div className="h-2 w-full bg-muted cartoon-border rounded-full overflow-hidden">
                           <div 
                             className="h-full transition-all duration-500"
                             style={{ 
@@ -185,19 +210,20 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
             </div>
           ) : (
             <>
-              <div className="flex-1 hud-bubble p-6 border-blue-500/50 cartoon-shadow animate-in slide-in-from-left-8 duration-300">
-                <h2 className="text-xl font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-blue-500 pb-2 text-blue-600">Blue Team</h2>
-                <div className="space-y-6">
-                  {blueTeam.length === 0 ? (
-                    <p className="text-center text-[10px] font-black opacity-30 uppercase py-4">No Blue Warriors</p>
-                  ) : blueTeam.map((p) => {
+              {/* Red Team Top */}
+              <div className="hud-bubble p-5 border-red-500/50 cartoon-shadow">
+                <h2 className="text-lg font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-red-500 pb-2 text-red-600">Red Team</h2>
+                <div className="space-y-4">
+                  {redTeam.length === 0 ? (
+                    <p className="text-center text-[9px] font-black opacity-30 uppercase py-2">No Red Warriors</p>
+                  ) : redTeam.map((p) => {
                     const pIsDead = p.hp <= 0;
                     return (
-                      <div key={p.id} className="space-y-2">
+                      <div key={p.id} className="space-y-1.5">
                         <div className="flex justify-between items-center">
                           <span 
                             className={cn(
-                              "text-sm font-black uppercase tracking-wide",
+                              "text-xs font-black uppercase tracking-wide",
                               pIsDead && "line-through opacity-40 decoration-4 decoration-destructive"
                             )}
                             style={{ color: !pIsDead ? p.color : undefined }}
@@ -205,13 +231,13 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
                             {p.nickname} {p.id === player.id && "⭐"}
                           </span>
                           {!pIsDead ? (
-                            <span className="text-xs font-black">{p.hp} HP</span>
+                            <span className="text-[10px] font-black">{p.hp} HP</span>
                           ) : (
-                            <span className="text-[10px] font-black text-destructive uppercase tracking-widest italic">Eliminated</span>
+                            <span className="text-[8px] font-black text-destructive uppercase tracking-widest italic">Eliminated</span>
                           )}
                         </div>
                         {!pIsDead && (
-                          <div className="h-3 w-full bg-muted cartoon-border rounded-full overflow-hidden">
+                          <div className="h-2 w-full bg-muted cartoon-border rounded-full overflow-hidden">
                             <div 
                               className="h-full transition-all duration-500"
                               style={{ 
@@ -227,19 +253,20 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
                 </div>
               </div>
 
-              <div className="flex-1 hud-bubble p-6 border-red-500/50 cartoon-shadow animate-in slide-in-from-right-8 duration-300">
-                <h2 className="text-xl font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-red-500 pb-2 text-red-600">Red Team</h2>
-                <div className="space-y-6">
-                  {redTeam.length === 0 ? (
-                    <p className="text-center text-[10px] font-black opacity-30 uppercase py-4">No Red Warriors</p>
-                  ) : redTeam.map((p) => {
+              {/* Blue Team Bottom */}
+              <div className="hud-bubble p-5 border-blue-500/50 cartoon-shadow">
+                <h2 className="text-lg font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-blue-500 pb-2 text-blue-600">Blue Team</h2>
+                <div className="space-y-4">
+                  {blueTeam.length === 0 ? (
+                    <p className="text-center text-[9px] font-black opacity-30 uppercase py-2">No Blue Warriors</p>
+                  ) : blueTeam.map((p) => {
                     const pIsDead = p.hp <= 0;
                     return (
-                      <div key={p.id} className="space-y-2">
+                      <div key={p.id} className="space-y-1.5">
                         <div className="flex justify-between items-center">
                           <span 
                             className={cn(
-                              "text-sm font-black uppercase tracking-wide",
+                              "text-xs font-black uppercase tracking-wide",
                               pIsDead && "line-through opacity-40 decoration-4 decoration-destructive"
                             )}
                             style={{ color: !pIsDead ? p.color : undefined }}
@@ -247,13 +274,13 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
                             {p.nickname} {p.id === player.id && "⭐"}
                           </span>
                           {!pIsDead ? (
-                            <span className="text-xs font-black">{p.hp} HP</span>
+                            <span className="text-[10px] font-black">{p.hp} HP</span>
                           ) : (
-                            <span className="text-[10px] font-black text-destructive uppercase tracking-widest italic">Eliminated</span>
+                            <span className="text-[8px] font-black text-destructive uppercase tracking-widest italic">Eliminated</span>
                           )}
                         </div>
                         {!pIsDead && (
-                          <div className="h-3 w-full bg-muted cartoon-border rounded-full overflow-hidden">
+                          <div className="h-2 w-full bg-muted cartoon-border rounded-full overflow-hidden">
                             <div 
                               className="h-full transition-all duration-500"
                               style={{ 

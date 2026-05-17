@@ -37,6 +37,7 @@ export const ArcaneArena: React.FC = () => {
   const [remotePlayers, setRemotePlayers] = useState<PlayerState[]>([]);
   const [reloadStartTime, setReloadStartTime] = useState(0);
   const [showScoreboard, setShowScoreboard] = useState(false);
+  const [showEscMenu, setShowEscMenu] = useState(false);
   const [showHitFlash, setShowHitFlash] = useState(false);
   const [showDamageFlash, setShowDamageFlash] = useState(false);
   
@@ -58,7 +59,7 @@ export const ArcaneArena: React.FC = () => {
 
     try {
       const result = await runTransaction(roomRef, (currentRoom) => {
-        if (!currentRoom) return; 
+        if (!currentRoom) return undefined; 
         if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; 
         
         let assignedTeam: 'red' | 'blue' | undefined = undefined;
@@ -73,8 +74,7 @@ export const ArcaneArena: React.FC = () => {
           } else if (redCount < blueCount) {
             assignedTeam = 'red';
           } else {
-            if (blueCount < 2) assignedTeam = 'blue';
-            else assignedTeam = 'red';
+            assignedTeam = 'blue';
           }
         }
 
@@ -124,6 +124,29 @@ export const ArcaneArena: React.FC = () => {
     }
   };
 
+  const handleLeaveGame = useCallback(() => {
+    if (currentRoomId && localPlayer) {
+      const playerRef = ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`);
+      const roomRef = ref(db, `rooms/${currentRoomId}`);
+      
+      remove(playerRef);
+      runTransaction(roomRef, (room) => {
+        if (room) {
+          room.playerCount = (room.playerCount || 0) - 1;
+          if (room.playerCount <= 0) return null;
+        }
+        return room;
+      });
+    }
+    
+    setGameState('setup');
+    setCurrentRoomId(null);
+    setLocalPlayer(null);
+    setRemotePlayers([]);
+    setShowEscMenu(false);
+    setShowScoreboard(false);
+  }, [currentRoomId, localPlayer, db]);
+
   useEffect(() => {
     if (!currentRoomId || !localPlayer) return;
 
@@ -152,21 +175,7 @@ export const ArcaneArena: React.FC = () => {
       setRemotePlayers(others);
     });
 
-    return () => {
-      if (currentRoomId && localPlayer) {
-        const playerRef = ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`);
-        const roomRef = ref(db, `rooms/${currentRoomId}`);
-        
-        remove(playerRef);
-        runTransaction(roomRef, (room) => {
-          if (room) {
-            room.playerCount = (room.playerCount || 0) - 1;
-            if (room.playerCount <= 0) return null;
-          }
-          return room;
-        });
-      }
-    };
+    return () => unsubscribe();
   }, [currentRoomId, localPlayer?.id, db]);
 
   const updateLocalPlayer = useCallback((updateData: Partial<PlayerState>) => {
@@ -242,7 +251,13 @@ export const ArcaneArena: React.FC = () => {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') { e.preventDefault(); setShowScoreboard(true); }
+      if (e.key === 'Tab') { 
+        e.preventDefault(); 
+        setShowScoreboard(true); 
+      }
+      if (e.key === 'Escape') {
+        setShowEscMenu(prev => !prev);
+      }
     };
     const handleKeyUp = (e: KeyboardEvent) => {
       if (e.key === 'Tab') setShowScoreboard(false);
@@ -294,6 +309,8 @@ export const ArcaneArena: React.FC = () => {
         remotePlayers={remotePlayers}
         reloadStartTime={reloadStartTime}
         showScoreboard={showScoreboard}
+        showEscMenu={showEscMenu}
+        onLeave={handleLeaveGame}
         isTeamMode={currentRoom?.isTeamMode}
       />
     </div>
