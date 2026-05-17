@@ -5,6 +5,7 @@ import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { 
   PlayerState, 
   Projectile, 
+  CombatHit,
   ARENA_RADIUS_PX, 
   DASH_RADIUS_PX, 
   PLAYER_MAX_HP, 
@@ -24,7 +25,7 @@ interface DamageIndicator {
   x: number;
   y: number;
   value: number;
-  life: number; // 0 to 1
+  life: number; // 1 to 0
 }
 
 interface ArenaCanvasProps {
@@ -33,7 +34,7 @@ interface ArenaCanvasProps {
   remotePlayers: PlayerState[];
   onPlayerUpdate: (update: Partial<PlayerState>) => void;
   onShoot: (projectile: Omit<Projectile, 'id' | 'distanceTraveled' | 'active'>) => void;
-  onEnemyHit: (id: string, damage: number, projectileId: string) => void;
+  onEnemyHit: (id: string, damage: number, projectileId: string, x: number, y: number) => void;
 }
 
 export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({ 
@@ -83,6 +84,28 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     aimAngleRef.current = aimAngle;
   }, [aimAngle]);
 
+  // Sync Combat Hits (Indicators) from Server
+  useEffect(() => {
+    if (!roomId) return;
+    const hitsRef = ref(db, `rooms/${roomId}/hits`);
+    
+    const unsubAdded = onChildAdded(hitsRef, (snapshot) => {
+      const hit = snapshot.val() as CombatHit;
+      // Only show hits that are recent (e.g., within 5 seconds) to avoid historical clutter
+      if (Date.now() - hit.timestamp < 5000) {
+        indicatorsRef.current.push({
+          id: hit.id,
+          x: hit.x,
+          y: hit.y - 30, // Start slightly above impact
+          value: hit.value,
+          life: 1
+        });
+      }
+    });
+
+    return () => unsubAdded();
+  }, [roomId, db]);
+
   // Sync Projectiles from Server
   useEffect(() => {
     if (!roomId) return;
@@ -90,12 +113,11 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     
     const unsubAdded = onChildAdded(roomProjRef, (snapshot) => {
       const p = snapshot.val() as Projectile;
-      // If we don't already have this projectile
       if (!projectilesRef.current.find(existing => existing.id === p.id)) {
         projectilesRef.current.push({
           ...p,
           active: true,
-          distanceTraveled: 0 // Reset distance for visual simulation
+          distanceTraveled: 0
         });
       }
     });
@@ -163,7 +185,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const now = Date.now();
     const angle = aimAngleRef.current;
 
-    // Send projectile to server
     onShoot({
       ownerId: player.id,
       x: player.x,
@@ -251,11 +272,11 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Indicators Update
+      // Indicators Update (Server-synced but local animation)
       indicatorsRef.current = indicatorsRef.current.map(ind => ({
         ...ind,
-        y: ind.y - 40 * deltaTime, // Float up
-        life: ind.life - deltaTime * 1.5 // Fade out over ~0.6s
+        y: ind.y - 50 * deltaTime, // Float up
+        life: ind.life - deltaTime * 1.5 // Fade out
       })).filter(ind => ind.life > 0);
 
       // Projectiles Update
@@ -275,7 +296,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           return { ...p, active: false };
         }
 
-        // Only the shooter detects the hit to avoid multiple damage reports
+        // Only the shooter detects the hit for authority
         if (p.ownerId === player.id) {
           let isHit = false;
           remotePlayersRef.current.forEach(rp => {
@@ -286,28 +307,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
               const distToShooter = Math.sqrt(Math.pow(player.x - rp.x, 2) + Math.pow(player.y - rp.y, 2));
               const damage = distToShooter <= DASH_RADIUS_PX ? 2 : 1;
               
-              // Add damage indicator locally
-              indicatorsRef.current.push({
-                id: Math.random().toString(36).substr(2, 9),
-                x: rp.x,
-                y: rp.y - 30,
-                value: damage,
-                life: 1
-              });
-
-              onEnemyHit(rp.id, damage, p.id);
+              // Tell server about the hit
+              onEnemyHit(rp.id, damage, p.id, nextX, nextY);
             }
           });
 
           if (isHit) return { ...p, active: false };
-        } else {
-          // Check if it hit the local player
-          const distToSelf = Math.sqrt(Math.pow(nextX - player.x, 2) + Math.pow(nextY - player.y, 2));
-          if (distToSelf < PLAYER_COLLISION_RADIUS && player.hp > 0) {
-            // We let the shooter's client handle the HP update, 
-            // but we can add a visual indicator or sound here if we wanted.
-            return { ...p, active: false };
-          }
         }
 
         return { ...p, x: nextX, y: nextY, distanceTraveled: newDist };
@@ -351,7 +356,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.lineWidth = 10;
       ctx.stroke();
 
-      // Fun Polka Dot Grid
+      // Polka Dot Grid
       ctx.fillStyle = 'rgba(46, 125, 50, 0.1)';
       const dotSpacing = 80;
       for (let x = -ARENA_RADIUS_PX; x <= ARENA_RADIUS_PX; x += dotSpacing) {
@@ -380,7 +385,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.setLineDash([]);
       }
 
-      // Resonance Circle
+      // Resonance Circle (DASH radius)
       ctx.beginPath();
       ctx.setLineDash([10, 15]);
       ctx.arc(player.x, player.y, DASH_RADIUS_PX, 0, Math.PI * 2);
@@ -395,7 +400,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.translate(p.x, p.y);
         ctx.beginPath();
         ctx.arc(0, 0, 8, 0, Math.PI * 2);
-        ctx.fillStyle = p.color; // Match the shooter's color
+        ctx.fillStyle = p.color;
         ctx.fill();
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = 2;
@@ -412,20 +417,19 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       if (player.hp > 0) {
         drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color);
       } else {
-        // Draw Ghost
         ctx.globalAlpha = 0.3;
         drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, 0, player.color);
         ctx.globalAlpha = 1.0;
       }
 
-      // Damage Indicators
+      // Damage Indicators (Server-synced)
       indicatorsRef.current.forEach(ind => {
         ctx.save();
-        ctx.font = `black ${24 + (1 - ind.life) * 10}px Space Grotesk`;
+        ctx.font = `black ${28 + (1 - ind.life) * 15}px Space Grotesk`;
         ctx.textAlign = 'center';
         ctx.fillStyle = `rgba(255, 64, 129, ${ind.life})`;
         ctx.strokeStyle = `rgba(0, 0, 0, ${ind.life})`;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 4;
         ctx.strokeText(ind.value.toString(), ind.x, ind.y);
         ctx.fillText(ind.value.toString(), ind.x, ind.y);
         ctx.restore();
@@ -438,7 +442,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const radius = 22;
       const primaryColor = color || (isLocal ? '#FFEB3B' : '#FF0000');
       
-      // Blob Body
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, Math.PI * 2);
       ctx.fillStyle = primaryColor;
@@ -447,14 +450,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.lineWidth = 3;
       ctx.stroke();
 
-      // Eyes
       const eyeOffset = 6;
       const eyeRadius = 4;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
       
-      // Right Eye
       ctx.beginPath();
       ctx.arc(radius - 8, -eyeOffset, eyeRadius, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF';
@@ -465,7 +466,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.fillStyle = '#000000';
       ctx.fill();
 
-      // Left Eye
       ctx.beginPath();
       ctx.arc(radius - 8, eyeOffset, eyeRadius, 0, Math.PI * 2);
       ctx.fillStyle = '#FFFFFF';
@@ -478,7 +478,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       
       ctx.restore();
 
-      // HP Bar
       const hpBarW = 50;
       const hpBarH = 8;
       ctx.fillStyle = '#000000';
@@ -492,7 +491,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.roundRect(x - hpBarW / 2, y - radius - 25, hpBarW * hpRatio, hpBarH, 2);
       ctx.fill();
       
-      // Name
       ctx.font = 'bold 12px Space Grotesk';
       ctx.fillStyle = '#000000';
       ctx.textAlign = 'center';

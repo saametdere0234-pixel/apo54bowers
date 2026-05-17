@@ -33,6 +33,14 @@ export interface Projectile {
   active: boolean;
 }
 
+export interface CombatHit {
+  id: string;
+  x: number;
+  y: number;
+  value: number;
+  timestamp: number;
+}
+
 export const ARENA_RADIUS_METERS = 7.5; // 15m diameter
 export const PIXELS_PER_METER = 40;
 export const ARENA_RADIUS_PX = ARENA_RADIUS_METERS * PIXELS_PER_METER;

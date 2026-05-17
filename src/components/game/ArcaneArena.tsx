@@ -176,18 +176,29 @@ export const ArcaneArena: React.FC = () => {
     });
   }, [currentRoomId, db]);
 
-  const handleEnemyHit = useCallback((enemyId: string, damage: number, projectileId: string) => {
+  const handleEnemyHit = useCallback((enemyId: string, damage: number, projectileId: string, hitX: number, hitY: number) => {
     if (!currentRoomId) return;
     
     // Atomically decrement health and remove projectile
     const enemyRef = ref(db, `rooms/${currentRoomId}/players/${enemyId}`);
     const projRef = ref(db, `rooms/${currentRoomId}/projectiles/${projectileId}`);
+    const hitsRef = ref(db, `rooms/${currentRoomId}/hits`);
     
     update(enemyRef, {
       hp: rtdbIncrement(-damage)
     });
     
     remove(projRef);
+
+    // Push hit event to DB for all clients to see indicators
+    const newHitRef = push(hitsRef);
+    set(newHitRef, {
+      id: newHitRef.key,
+      x: hitX,
+      y: hitY,
+      value: damage,
+      timestamp: Date.now()
+    });
 
     setShowHitFlash(true);
     setTimeout(() => setShowHitFlash(false), 150);
