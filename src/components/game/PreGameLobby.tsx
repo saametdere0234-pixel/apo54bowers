@@ -32,28 +32,18 @@ export const PreGameLobby: React.FC<PreGameLobbyProps> = ({
   const blueTeam = allPlayers.filter(p => p.team === 'blue');
   const isBalanced = redTeam.length === blueTeam.length && allPlayers.length > 0;
   
+  // Requirement: Team mode requires exactly 4 players (2v2) and balance. 
+  // FFA mode requires at least 2 players.
   const canStart = room.isTeamMode 
-    ? (allPlayers.length >= 3 && isBalanced)
+    ? (allPlayers.length === 4 && isBalanced)
     : allPlayers.length >= 2;
 
   const startWarning = room.isTeamMode
-    ? allPlayers.length < 3 ? "Need 3+ players for teams" : !isBalanced ? "Teams are unbalanced" : null
+    ? allPlayers.length < 4 ? "Need 4 players for teams" : !isBalanced ? "Teams are unbalanced" : null
     : allPlayers.length < 2 ? "Need 2+ players to start" : null;
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6 bg-[#E1F5FE] pattern-dots relative">
-      {/* Leave Button in top-left */}
-      <div className="absolute top-6 left-6 z-50">
-        <Button 
-          onClick={onLeave}
-          variant="destructive"
-          className="h-12 px-6 font-black cartoon-border cartoon-shadow uppercase italic text-lg hover:scale-105 active:scale-95 transition-transform gap-2"
-        >
-          <LogOut className="w-5 h-5" />
-          Leave Game
-        </Button>
-      </div>
-
       <Card className="w-full max-w-2xl cartoon-border cartoon-shadow bg-white animate-in zoom-in-95">
         <CardHeader className="text-center border-b-4 border-black pb-6">
           <div className="flex items-center justify-center gap-2 mb-2">
@@ -111,7 +101,7 @@ export const PreGameLobby: React.FC<PreGameLobbyProps> = ({
                 {localPlayer.team !== 'red' && (
                   <Button 
                     onClick={() => onSwitchTeam('red')}
-                    className="w-full h-8 bg-red-500 hover:bg-blue-600 text-white font-black cartoon-border text-[10px] uppercase gap-2"
+                    className="w-full h-8 bg-red-500 hover:bg-red-600 text-white font-black cartoon-border text-[10px] uppercase gap-2"
                   >
                     <ArrowRightLeft className="w-3 h-3" /> Join Red
                   </Button>
