@@ -12,6 +12,7 @@ export interface PlayerState {
   angle: number; // View angle in radians
   color?: string; // Hex color for the player
   team?: 'red' | 'blue';
+  status: 'lobby' | 'arena'; // To track if player is in the pre-game view or results screen
 }
 
 export interface RoomData {

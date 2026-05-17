@@ -31,8 +31,7 @@ interface HUDProps {
   draws?: number;
   lastWinner?: string;
   matchWinner?: string;
-  isHost?: boolean;
-  onResetToLobby: () => void;
+  onReturnToLobby: () => void;
   hostId?: string;
 }
 
@@ -52,8 +51,7 @@ export const HUD: React.FC<HUDProps> = ({
   draws,
   lastWinner,
   matchWinner,
-  isHost,
-  onResetToLobby,
+  onReturnToLobby,
   hostId
 }) => {
   const allPlayers = [player, ...remotePlayers];
@@ -142,8 +140,22 @@ export const HUD: React.FC<HUDProps> = ({
   let notificationColor = '#FFFFFF';
 
   if (isRoundOver || isMatchFinished) {
-    notificationTitle = isMatchFinished ? 'MATCH FINISHED' : 'ROUND OVER';
-    if (lastWinner === 'draw') {
+    notificationTitle = isMatchFinished ? 'MATCH OVER' : 'ROUND OVER';
+    
+    if (isMatchFinished && matchWinner) {
+      if (matchWinner === 'draw') {
+        notificationSubtitle = "MATCH DRAWN!";
+      } else {
+        if (isTeamMode) {
+          notificationSubtitle = `${matchWinner.toUpperCase()} TEAM IS THE CHAMPION`;
+          notificationColor = matchWinner === 'red' ? '#FF5252' : '#64B5F6';
+        } else {
+          const winnerP = allPlayers.find(p => p.id === matchWinner);
+          notificationSubtitle = `${winnerP?.nickname.toUpperCase() || 'WARRIOR'} IS THE CHAMPION`;
+          notificationColor = winnerP?.color || '#FFFFFF';
+        }
+      }
+    } else if (lastWinner === 'draw') {
       notificationSubtitle = "IT'S A DRAW!";
     } else if (lastWinner) {
       if (isTeamMode) {
@@ -154,10 +166,6 @@ export const HUD: React.FC<HUDProps> = ({
         notificationSubtitle = `${winnerP?.nickname.toUpperCase() || 'WARRIOR'} WINS!`;
         notificationColor = winnerP?.color || '#FFFFFF';
       }
-    }
-
-    if (isMatchFinished && matchWinner) {
-      notificationSubtitle = matchWinner === 'draw' ? 'MATCH DRAWN!' : `${matchWinner.toUpperCase()} VICTORIOUS!`;
     }
   }
 
@@ -172,33 +180,30 @@ export const HUD: React.FC<HUDProps> = ({
       {/* Notifications Overlay */}
       {(isRoundOver || isMatchFinished) && (
         <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/60 pointer-events-auto animate-in fade-in duration-300">
-           <h1 className="text-6xl md:text-8xl font-black text-white uppercase italic tracking-tighter mb-4 drop-shadow-[0_8px_0_rgba(0,0,0,0.5)]">
+           <h1 className="text-6xl md:text-8xl font-black text-white uppercase italic tracking-tighter mb-4 drop-shadow-[0_8px_0_rgba(0,0,0,0.5)] text-center">
             {notificationTitle}
            </h1>
            <h2 
-            className="text-8xl md:text-[10rem] font-black uppercase italic tracking-tighter drop-shadow-[0_12px_0_rgba(0,0,0,0.8)] cartoon-border px-12 py-4 bg-white/5 backdrop-blur-sm"
-            style={{ color: notificationColor, WebkitTextStroke: '4px black' }}
+            className="text-4xl md:text-6xl lg:text-7xl font-black uppercase italic tracking-tighter drop-shadow-[0_12px_0_rgba(0,0,0,0.8)] cartoon-border px-12 py-6 bg-white/5 backdrop-blur-sm text-center max-w-[90vw]"
+            style={{ color: notificationColor, WebkitTextStroke: '3px black' }}
            >
             {notificationSubtitle}
            </h2>
            
-           {isMatchFinished && isHost && (
+           {isMatchFinished && (
              <Button 
-                onClick={onResetToLobby}
+                onClick={onReturnToLobby}
                 className="mt-12 h-20 px-12 text-3xl font-black bg-primary text-black hover:scale-105 transition-transform cartoon-border cartoon-shadow uppercase italic"
              >
                Return to Lobby
              </Button>
-           )}
-           {isMatchFinished && !isHost && (
-              <p className="mt-12 text-xl font-black text-white uppercase animate-pulse">Waiting for Host...</p>
            )}
         </div>
       )}
 
       {/* Match Countdown */}
       {showCountdown && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/20">
+        <div className="fixed inset-0 z-90 flex items-center justify-center bg-black/20">
            <div className="animate-in zoom-in-50 duration-200">
               {matchRemaining > 2000 ? (
                 <span className="text-[20rem] font-black text-primary drop-shadow-[0_20px_0_rgba(0,0,0,1)]" style={{ WebkitTextStroke: '8px black' }}>3</span>

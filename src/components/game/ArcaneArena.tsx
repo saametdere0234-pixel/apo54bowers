@@ -28,7 +28,8 @@ import {
   increment as rtdbIncrement,
   onDisconnect,
   set,
-  push
+  push,
+  get
 } from 'firebase/database';
 import { signInAnonymously } from 'firebase/auth';
 
@@ -93,6 +94,7 @@ export const ArcaneArena: React.FC = () => {
           joinedAt: Date.now(),
           angle: 0,
           color,
+          status: 'lobby',
           ...(assignedTeam ? { team: assignedTeam } : {})
         };
 
@@ -286,7 +288,6 @@ export const ArcaneArena: React.FC = () => {
       
       // Robust host migration
       if (currentRoom && !playerIds.includes(currentRoom.hostId)) {
-        // Find the player who joined earliest among those still in the room
         const sortedByJoin = [...playerList].sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
         const newHost = sortedByJoin[0];
         
@@ -294,7 +295,6 @@ export const ArcaneArena: React.FC = () => {
           const roomRef = ref(db, `rooms/${currentRoomId}`);
           const updates: any = { hostId: newHost.id };
           
-          // If match is in progress and only 1 player remains, reset to lobby
           if (playerList.length === 1 && currentRoom.status !== 'waiting' && currentRoom.status !== 'game-over' && currentRoom.status !== 'round-over') {
             updates.status = 'waiting';
           }
@@ -315,6 +315,7 @@ export const ArcaneArena: React.FC = () => {
               prev.hp !== data.hp || 
               prev.team !== data.team || 
               prev.ammo !== data.ammo || 
+              prev.status !== data.status ||
               prev.isReloading !== data.isReloading;
 
             if (essentialChanged) {
@@ -327,6 +328,7 @@ export const ArcaneArena: React.FC = () => {
                 hp: data.hp, 
                 team: data.team, 
                 ammo: data.ammo, 
+                status: data.status,
                 isReloading: data.isReloading 
               };
             }
@@ -357,7 +359,7 @@ export const ArcaneArena: React.FC = () => {
       }
 
       const now = Date.now();
-      const isCritical = updateData.isReloading !== undefined || updateData.hp !== undefined || updateData.ammo !== undefined;
+      const isCritical = updateData.isReloading !== undefined || updateData.hp !== undefined || updateData.ammo !== undefined || updateData.status !== undefined;
       
       if (isCritical || (now - lastSyncTimeRef.current > 33)) {
         if (currentRoomId) {
@@ -369,6 +371,7 @@ export const ArcaneArena: React.FC = () => {
             hp: newState.hp,
             ammo: newState.ammo,
             isReloading: newState.isReloading,
+            status: newState.status,
             lastUpdated: now
           });
           lastSyncTimeRef.current = now;
@@ -418,8 +421,25 @@ export const ArcaneArena: React.FC = () => {
     setTimeout(() => setShowHitFlash(false), 150);
   }, [currentRoomId, db]);
 
-  const handleStartGame = useCallback(() => {
+  const handleStartGame = useCallback(async () => {
     if (!currentRoomId) return;
+    
+    // Set all players to 'arena' status
+    const playersRef = ref(db, `rooms/${currentRoomId}/players`);
+    const snapshot = await get(playersRef);
+    const players = snapshot.val();
+    
+    if (players) {
+      const playerUpdates: any = {};
+      Object.keys(players).forEach(id => {
+        playerUpdates[`${id}/status`] = 'arena';
+        playerUpdates[`${id}/hp`] = PLAYER_MAX_HP;
+        playerUpdates[`${id}/ammo`] = PLAYER_MAX_AMMO;
+        playerUpdates[`${id}/isReloading`] = false;
+      });
+      await update(playersRef, playerUpdates);
+    }
+
     update(ref(db, `rooms/${currentRoomId}`), { 
       status: 'playing',
       startTime: Date.now() + 3000,
@@ -430,6 +450,11 @@ export const ArcaneArena: React.FC = () => {
       lastWinner: null
     });
   }, [currentRoomId, db]);
+
+  const handleReturnToLobby = useCallback(() => {
+    if (!currentRoomId || !user) return;
+    update(ref(db, `rooms/${currentRoomId}/players/${user.uid}`), { status: 'lobby' });
+  }, [currentRoomId, user, db]);
 
   const handleResetToLobby = useCallback(() => {
     if (!currentRoomId) return;
@@ -448,6 +473,7 @@ export const ArcaneArena: React.FC = () => {
           room.players[id].hp = PLAYER_MAX_HP;
           room.players[id].ammo = PLAYER_MAX_AMMO;
           room.players[id].isReloading = false;
+          room.players[id].status = 'lobby';
         });
       }
       return room;
@@ -485,10 +511,10 @@ export const ArcaneArena: React.FC = () => {
     return <Lobby onJoin={handleJoinGame} />;
   }
 
-  if (currentRoom?.status === 'waiting') {
+  if (localPlayer.status === 'lobby' || currentRoom?.status === 'waiting') {
     return (
       <PreGameLobby 
-        room={currentRoom}
+        room={currentRoom || { id: currentRoomId!, name: 'Arena', maxPlayers: 4, playerCount: 1, hostId: user?.uid!, status: 'waiting' }}
         localPlayer={localPlayer}
         remotePlayers={remotePlayers}
         onLeave={handleLeaveGame}
@@ -546,8 +572,7 @@ export const ArcaneArena: React.FC = () => {
         draws={currentRoom?.draws}
         lastWinner={currentRoom?.lastWinner}
         matchWinner={currentRoom?.matchWinner}
-        isHost={currentRoom?.hostId === user?.uid}
-        onResetToLobby={handleResetToLobby}
+        onReturnToLobby={handleReturnToLobby}
         hostId={currentRoom?.hostId}
       />
     </div>
