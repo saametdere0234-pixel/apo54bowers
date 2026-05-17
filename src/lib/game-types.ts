@@ -22,7 +22,7 @@ export interface RoomData {
   isTeamMode?: boolean;
   hostId: string;
   startTime?: number; // Match start timestamp for countdown
-  roundStartTime?: number; // Start of the current 30s round
+  roundStartTime?: number; // Start of the current 60s round
   roundWins?: Record<string, number>; // Wins per playerId or team name
   draws?: number;
   lastWinner?: string; // ID of winner or "draw"
@@ -74,12 +74,3 @@ export const PLAYER_COLLISION_RADIUS = 20;
 export const ROUND_DURATION_MS = 60000;
 export const WINS_TO_VICTORY = 3;
 export const DRAWS_TO_END = 3;
-
-// Spawn points moved inward (r * 0.55 instead of 0.707)
-const SPAWN_DIST = ARENA_RADIUS_PX * 0.55;
-export const SPAWN_POINTS = [
-  { x: -SPAWN_DIST, y: -SPAWN_DIST }, // Top Left
-  { x: SPAWN_DIST, y: SPAWN_DIST },   // Bottom Right
-  { x: SPAWN_DIST, y: -SPAWN_DIST },  // Top Right
-  { x: -SPAWN_DIST, y: SPAWN_DIST }   // Bottom Left
-];

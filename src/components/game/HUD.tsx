@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect } from 'react';
@@ -24,9 +25,14 @@ interface HUDProps {
   onLeave: () => void;
   isTeamMode?: boolean;
   roundStartTime?: number;
+  matchStartTime?: number;
   roomStatus?: string;
   roundWins?: Record<string, number>;
   draws?: number;
+  lastWinner?: string;
+  matchWinner?: string;
+  isHost?: boolean;
+  onResetToLobby: () => void;
 }
 
 export const HUD: React.FC<HUDProps> = ({ 
@@ -39,9 +45,14 @@ export const HUD: React.FC<HUDProps> = ({
   onLeave,
   isTeamMode,
   roundStartTime,
+  matchStartTime,
   roomStatus,
   roundWins,
-  draws
+  draws,
+  lastWinner,
+  matchWinner,
+  isHost,
+  onResetToLobby
 }) => {
   const allPlayers = [player, ...remotePlayers];
   const isDead = player.hp <= 0;
@@ -122,11 +133,86 @@ export const HUD: React.FC<HUDProps> = ({
   const redWins = roundWins?.['team-red'] || 0;
   const blueWins = roundWins?.['team-blue'] || 0;
 
+  // Notification logic
+  const isMatchFinished = roomStatus === 'game-over';
+  const isRoundOver = roomStatus === 'round-over';
+  
+  let notificationTitle = '';
+  let notificationSubtitle = '';
+  let notificationColor = '#FFFFFF';
+
+  if (isRoundOver || isMatchFinished) {
+    notificationTitle = isMatchFinished ? 'MATCH FINISHED' : 'ROUND OVER';
+    if (lastWinner === 'draw') {
+      notificationSubtitle = "IT'S A DRAW!";
+    } else if (lastWinner) {
+      if (isTeamMode) {
+        notificationSubtitle = `${lastWinner.toUpperCase()} TEAM WINS!`;
+        notificationColor = lastWinner === 'red' ? '#FF5252' : '#64B5F6';
+      } else {
+        const winnerP = allPlayers.find(p => p.id === lastWinner);
+        notificationSubtitle = `${winnerP?.nickname.toUpperCase() || 'WARRIOR'} WINS!`;
+        notificationColor = winnerP?.color || '#FFFFFF';
+      }
+    }
+
+    if (isMatchFinished && matchWinner) {
+      notificationSubtitle = matchWinner === 'draw' ? 'MATCH DRAWN!' : `${matchWinner.toUpperCase()} VICTORIOUS!`;
+    }
+  }
+
+  const matchRemaining = matchStartTime ? matchStartTime - Date.now() : -1000;
+  const showCountdown = matchRemaining > -1000 && roomStatus === 'playing';
+
   return (
     <div className={cn("fixed inset-0 pointer-events-none p-6 transition-all duration-300", 
       isDead && "bg-black/20",
       showEscMenu && "bg-black/30"
     )}>
+      {/* Match Notifications Overlay */}
+      {(isRoundOver || isMatchFinished) && (
+        <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/60 pointer-events-auto animate-in fade-in duration-300">
+           <h1 className="text-6xl md:text-8xl font-black text-white uppercase italic tracking-tighter mb-4 drop-shadow-[0_8px_0_rgba(0,0,0,0.5)]">
+            {notificationTitle}
+           </h1>
+           <h2 
+            className="text-8xl md:text-[10rem] font-black uppercase italic tracking-tighter drop-shadow-[0_12px_0_rgba(0,0,0,0.8)] cartoon-border px-12 py-4 bg-white/5 backdrop-blur-sm"
+            style={{ color: notificationColor, WebkitTextStroke: '4px black' }}
+           >
+            {notificationSubtitle}
+           </h2>
+           
+           {isMatchFinished && isHost && (
+             <Button 
+                onClick={onResetToLobby}
+                className="mt-12 h-20 px-12 text-3xl font-black bg-primary text-black hover:scale-105 transition-transform cartoon-border cartoon-shadow uppercase italic"
+             >
+               Return to Lobby
+             </Button>
+           )}
+           {isMatchFinished && !isHost && (
+              <p className="mt-12 text-xl font-black text-white uppercase animate-pulse">Waiting for Host...</p>
+           )}
+        </div>
+      )}
+
+      {/* Countdown Overlay */}
+      {showCountdown && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/20">
+           <div className="animate-in zoom-in-50 duration-200">
+              {matchRemaining > 2000 ? (
+                <span className="text-[20rem] font-black text-primary drop-shadow-[0_20px_0_rgba(0,0,0,1)]" style={{ WebkitTextStroke: '8px black' }}>3</span>
+              ) : matchRemaining > 1000 ? (
+                <span className="text-[20rem] font-black text-primary drop-shadow-[0_20px_0_rgba(0,0,0,1)]" style={{ WebkitTextStroke: '8px black' }}>2</span>
+              ) : matchRemaining > 0 ? (
+                <span className="text-[20rem] font-black text-primary drop-shadow-[0_20px_0_rgba(0,0,0,1)]" style={{ WebkitTextStroke: '8px black' }}>1</span>
+              ) : (
+                <span className="text-[25rem] font-black text-accent drop-shadow-[0_25px_0_rgba(0,0,0,1)] italic" style={{ WebkitTextStroke: '10px black' }}>GO!</span>
+              )}
+           </div>
+        </div>
+      )}
+
       {roomStatus === 'playing' && (
         <div className="absolute top-6 left-1/2 -translate-x-1/2">
            <div className={cn(

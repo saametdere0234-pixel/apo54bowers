@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -11,7 +12,6 @@ import {
   PLAYER_MAX_AMMO,
   RoomData,
   Projectile,
-  SPAWN_POINTS,
   ROUND_DURATION_MS,
   WINS_TO_VICTORY,
   DRAWS_TO_END,
@@ -245,29 +245,28 @@ export const ArcaneArena: React.FC = () => {
     return () => clearInterval(interval);
   }, [currentRoom?.status, currentRoomId, user?.uid, localPlayer, remotePlayers, db, currentRoom?.roundStartTime, currentRoom?.hostId]);
 
-  // Handle spawn positioning on match start or round start
+  // Handle dynamic distance-maximizing spawn positioning
   useEffect(() => {
     if (currentRoom?.status === 'playing' && localPlayer && currentRoom.startTime) {
       const remaining = currentRoom.startTime - Date.now();
       if (remaining > 0 && remaining < 3500) {
         const players = [localPlayer, ...remotePlayers].sort((a, b) => a.id.localeCompare(b.id));
+        const total = players.length;
         const myIndex = players.findIndex(p => p.id === localPlayer.id);
         
-        let spawnIndex = myIndex % 4;
-        if (currentRoom.isTeamMode) {
-          const teamPlayers = players.filter(p => p.team === localPlayer.team);
-          const myTeamIndex = teamPlayers.findIndex(p => p.id === localPlayer.id);
-          if (localPlayer.team === 'blue') {
-            spawnIndex = myTeamIndex === 0 ? 0 : 3;
-          } else {
-            spawnIndex = myTeamIndex === 0 ? 1 : 2;
-          }
-        }
+        // Calculate even spacing around the circle
+        // Use startTime as a shared seed for random rotation so everyone agrees on positions
+        const seedRotation = (currentRoom.startTime % 1000) / 1000 * Math.PI * 2;
+        const angleStep = (Math.PI * 2) / total;
+        const angle = seedRotation + (myIndex * angleStep);
+        
+        const spawnDist = ARENA_RADIUS_PX * 0.65;
+        const spawnX = Math.cos(angle) * spawnDist;
+        const spawnY = Math.sin(angle) * spawnDist;
 
-        const spawn = SPAWN_POINTS[spawnIndex];
         update(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`), {
-          x: spawn.x,
-          y: spawn.y,
+          x: spawnX,
+          y: spawnY,
           hp: PLAYER_MAX_HP,
           ammo: PLAYER_MAX_AMMO,
           isReloading: false,
@@ -275,7 +274,7 @@ export const ArcaneArena: React.FC = () => {
         });
       }
     }
-  }, [currentRoom?.status, currentRoom?.startTime, localPlayer?.id, currentRoomId, db]);
+  }, [currentRoom?.status, currentRoom?.startTime, localPlayer?.id, currentRoomId, db, remotePlayers.length]);
 
   useEffect(() => {
     if (!currentRoomId || !user) return;
@@ -524,10 +523,6 @@ export const ArcaneArena: React.FC = () => {
         isTeamMode={currentRoom?.isTeamMode}
         matchStartTime={currentRoom?.startTime}
         roomStatus={currentRoom?.status}
-        lastWinner={currentRoom?.lastWinner}
-        matchWinner={currentRoom?.matchWinner}
-        onResetToLobby={handleResetToLobby}
-        isHost={currentRoom?.hostId === user?.uid}
       />
       
       <HUD 
@@ -540,9 +535,14 @@ export const ArcaneArena: React.FC = () => {
         onLeave={handleLeaveGame}
         isTeamMode={currentRoom?.isTeamMode}
         roundStartTime={currentRoom?.roundStartTime}
+        matchStartTime={currentRoom?.startTime}
         roomStatus={currentRoom?.status}
         roundWins={currentRoom?.roundWins}
         draws={currentRoom?.draws}
+        lastWinner={currentRoom?.lastWinner}
+        matchWinner={currentRoom?.matchWinner}
+        isHost={currentRoom?.hostId === user?.uid}
+        onResetToLobby={handleResetToLobby}
       />
     </div>
   );
