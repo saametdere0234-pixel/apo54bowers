@@ -5,6 +5,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Lobby } from './Lobby';
 import { ArenaCanvas } from './ArenaCanvas';
 import { HUD } from './HUD';
+import { PreGameLobby } from './PreGameLobby';
 import { 
   PlayerState, 
   PLAYER_MAX_HP, 
@@ -31,7 +32,7 @@ export const ArcaneArena: React.FC = () => {
   const db = useDatabase();
   const auth = useAuth();
   const { user, loading: authLoading } = useUser();
-  const [gameState, setGameState] = useState<'setup' | 'playing'>('setup');
+  const [gameState, setGameState] = useState<'setup' | 'in-room'>('setup');
   const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
   const [localPlayer, setLocalPlayer] = useState<PlayerState | null>(null);
   const [remotePlayers, setRemotePlayers] = useState<PlayerState[]>([]);
@@ -60,6 +61,7 @@ export const ArcaneArena: React.FC = () => {
     try {
       const result = await runTransaction(roomRef, (currentRoom) => {
         if (!currentRoom) return undefined; 
+        if (currentRoom.status === 'playing') return; // Cannot join in-progress
         if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; 
         
         let assignedTeam: 'red' | 'blue' | undefined = undefined;
@@ -68,14 +70,7 @@ export const ArcaneArena: React.FC = () => {
           const players = currentRoom.players || {};
           const redCount = Object.values(players).filter((p: any) => p.team === 'red').length;
           const blueCount = Object.values(players).filter((p: any) => p.team === 'blue').length;
-          
-          if (blueCount < redCount) {
-            assignedTeam = 'blue';
-          } else if (redCount < blueCount) {
-            assignedTeam = 'red';
-          } else {
-            assignedTeam = 'blue';
-          }
+          assignedTeam = blueCount <= redCount ? 'blue' : 'red';
         }
 
         const initialPlayer: PlayerState = {
@@ -100,13 +95,13 @@ export const ArcaneArena: React.FC = () => {
       });
 
       if (!result.committed) {
-        console.error("Room was full or could not join");
+        console.error("Room was full, in-progress, or missing");
         return;
       }
 
       const joinedRoom = result.snapshot.val();
       if (!joinedRoom || !joinedRoom.players || !joinedRoom.players[playerId]) {
-        console.error("Room data is missing after joining");
+        console.error("Room data missing after join");
         return;
       }
       
@@ -118,7 +113,7 @@ export const ArcaneArena: React.FC = () => {
       setCurrentRoomId(room.id);
       setLocalPlayer(localData);
       lastHpRef.current = localData.hp;
-      setGameState('playing');
+      setGameState('in-room');
     } catch (e) {
       console.error("Failed to join room:", e);
     }
@@ -167,7 +162,9 @@ export const ArcaneArena: React.FC = () => {
                 setTimeout(() => setShowDamageFlash(false), 200);
               }
               lastHpRef.current = data.hp;
-              setLocalPlayer(prev => prev ? { ...prev, hp: data.hp } : null);
+              setLocalPlayer(prev => prev ? { ...prev, hp: data.hp, team: data.team } : null);
+            } else if (data.team !== localPlayer.team) {
+              setLocalPlayer(prev => prev ? { ...prev, team: data.team } : null);
             }
           }
         });
@@ -249,6 +246,16 @@ export const ArcaneArena: React.FC = () => {
     setTimeout(() => setShowHitFlash(false), 150);
   }, [currentRoomId, db]);
 
+  const handleStartGame = useCallback(() => {
+    if (!currentRoomId) return;
+    update(ref(db, `rooms/${currentRoomId}`), { status: 'playing' });
+  }, [currentRoomId, db]);
+
+  const handleSwitchTeam = useCallback((team: 'red' | 'blue') => {
+    if (!currentRoomId || !localPlayer) return;
+    update(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`), { team });
+  }, [currentRoomId, localPlayer, db]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Tab') { 
@@ -275,6 +282,20 @@ export const ArcaneArena: React.FC = () => {
 
   if (gameState === 'setup' || !localPlayer) {
     return <Lobby onJoin={handleJoinGame} />;
+  }
+
+  // Pre-Game Lobby State
+  if (currentRoom?.status === 'waiting') {
+    return (
+      <PreGameLobby 
+        room={currentRoom}
+        localPlayer={localPlayer}
+        remotePlayers={remotePlayers}
+        onLeave={handleLeaveGame}
+        onStart={handleStartGame}
+        onSwitchTeam={handleSwitchTeam}
+      />
+    );
   }
 
   return (

@@ -20,6 +20,7 @@ export interface RoomData {
   status: 'waiting' | 'playing';
   playerCount: number;
   isTeamMode?: boolean;
+  hostId: string;
 }
 
 export interface Projectile {

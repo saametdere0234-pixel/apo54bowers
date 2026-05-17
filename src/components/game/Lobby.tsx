@@ -8,9 +8,9 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter }
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import { Gamepad2, Check, Users, Plus, Loader2 } from 'lucide-react';
+import { Gamepad2, Check, Users, Plus, Loader2, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useDatabase, useDbList } from '@/firebase';
+import { useDatabase, useDbList, useUser } from '@/firebase';
 import { ref, push, set, remove } from 'firebase/database';
 import { RoomData } from '@/lib/game-types';
 
@@ -30,6 +30,7 @@ const COLORS = [
 
 export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   const db = useDatabase();
+  const { user } = useUser();
   const [nickname, setNickname] = useState('');
   const [selectedColor, setSelectedColor] = useState(COLORS[4].hex);
   const [step, setStep] = useState<'profile' | 'rooms'>('profile');
@@ -40,7 +41,6 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
 
   const { data: rooms, loading: isLoadingRooms } = useDbList<RoomData>('rooms');
 
-  // Persistence: Load saved profile
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const savedName = localStorage.getItem('arcane_arena_nickname');
@@ -48,23 +48,18 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
       if (savedName) {
         setNickname(savedName);
         if (savedColor) setSelectedColor(savedColor);
-        setStep('rooms'); // Skip to rooms list if identity is known
+        setStep('rooms');
       }
     }
   }, []);
 
-  // Automatic Room Maintenance
   useEffect(() => {
     if (rooms && rooms.length > 0) {
       const now = Date.now();
       rooms.forEach(room => {
         const age = now - (room.createdAt || 0);
-        if (room.id && age > 10000) {
-          if (room.playerCount <= 0) {
-            remove(ref(db, `rooms/${room.id}`));
-          } else if (age > 3600000) {
-            remove(ref(db, `rooms/${room.id}`));
-          }
+        if (room.id && age > 5000 && room.playerCount <= 0) {
+          remove(ref(db, `rooms/${room.id}`));
         }
       });
     }
@@ -81,6 +76,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   };
 
   const handleCreateRoom = async () => {
+    if (!user) return;
     setIsCreating(true);
     const roomsRef = ref(db, 'rooms');
     const newRoomRef = push(roomsRef);
@@ -91,7 +87,8 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
       status: 'waiting',
       createdAt: Date.now(),
       playerCount: 0,
-      isTeamMode: isTeamMode
+      isTeamMode: isTeamMode,
+      hostId: user.uid
     };
 
     set(newRoomRef, roomData)
@@ -105,7 +102,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   };
 
   const handleJoinRoom = (room: RoomData) => {
-    if ((room.playerCount || 0) < room.maxPlayers) {
+    if (room.status === 'waiting' && (room.playerCount || 0) < room.maxPlayers) {
       onJoin(room, nickname, selectedColor);
     }
   };
@@ -140,9 +137,6 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                   onChange={(e) => setNickname(e.target.value)}
                   className="cartoon-border h-12 text-lg font-bold bg-muted/30 rounded-2xl"
                 />
-                <div className="text-right text-[10px] font-black text-black/40 uppercase tracking-tighter">
-                  {nickname.length} / 12
-                </div>
               </div>
 
               <div className="space-y-3">
@@ -154,7 +148,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                       onClick={() => setSelectedColor(color.hex)}
                       className={cn(
                         "w-9 h-9 rounded-full cartoon-border transition-transform hover:scale-110 active:scale-95 flex items-center justify-center",
-                        selectedColor === color.hex ? "scale-110 shadow-lg" : "scale-100"
+                        selectedColor === color.hex ? "scale-110 shadow-lg border-black" : "scale-100"
                       )}
                       style={{ backgroundColor: color.hex }}
                     >
@@ -185,7 +179,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                   </div>
                   <Slider 
                     value={[maxPlayers]}
-                    min={1}
+                    min={2}
                     max={4}
                     step={1}
                     onValueChange={([val]) => setMaxPlayers(val)}
@@ -212,33 +206,48 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                 {isLoadingRooms ? (
                   <div className="text-center py-4 flex flex-col items-center gap-2 opacity-40">
                     <Loader2 className="w-6 h-6 animate-spin" />
-                    <span className="text-[10px] font-bold uppercase">Searching for arenas...</span>
                   </div>
                 ) : !rooms || rooms.length === 0 ? (
-                  <div className="text-center py-4 opacity-40 italic text-xs font-bold uppercase">No arenas found. Create one!</div>
+                  <div className="text-center py-4 opacity-40 italic text-xs font-bold uppercase">No arenas found.</div>
                 ) : (
-                  rooms.map((room) => (
-                    <button
-                      key={room.id}
-                      onClick={() => handleJoinRoom(room)}
-                      className="w-full p-4 bg-muted/20 hover:bg-muted/40 cartoon-border rounded-2xl flex justify-between items-center group transition-all"
-                    >
-                      <div className="text-left">
-                        <div className="text-sm font-black uppercase text-black">{room.name}</div>
-                        <div className="flex items-center gap-2">
-                           <div className="text-[9px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                            <Users className="w-3 h-3" /> {room.playerCount || 0} / {room.maxPlayers} WARRIORS
+                  rooms.map((room) => {
+                    const isFull = (room.playerCount || 0) >= room.maxPlayers;
+                    const isPlaying = room.status === 'playing';
+                    const canJoin = !isFull && !isPlaying;
+
+                    return (
+                      <button
+                        key={room.id}
+                        disabled={!canJoin}
+                        onClick={() => handleJoinRoom(room)}
+                        className={cn(
+                          "w-full p-4 cartoon-border rounded-2xl flex justify-between items-center group transition-all",
+                          canJoin ? "bg-muted/20 hover:bg-muted/40" : "bg-black/5 opacity-50 grayscale cursor-not-allowed"
+                        )}
+                      >
+                        <div className="text-left">
+                          <div className="text-sm font-black uppercase text-black flex items-center gap-2">
+                            {room.name}
+                            {isPlaying && <span className="bg-destructive text-white text-[7px] px-1 rounded animate-pulse">LIVE</span>}
                           </div>
-                          {room.isTeamMode && (
-                            <div className="bg-blue-500/10 text-blue-600 text-[8px] font-black px-1.5 py-0.5 rounded border border-blue-500/20 uppercase">2v2 TEAM</div>
-                          )}
+                          <div className="flex items-center gap-2">
+                             <div className="text-[9px] font-bold text-muted-foreground uppercase flex items-center gap-1">
+                              <Users className="w-3 h-3" /> {room.playerCount || 0} / {room.maxPlayers}
+                            </div>
+                            {room.isTeamMode && (
+                              <div className="bg-blue-500/10 text-blue-600 text-[8px] font-black px-1.5 py-0.5 rounded border border-blue-500/20 uppercase">2v2</div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                      <div className="bg-primary px-3 py-1 rounded-full text-[10px] font-black cartoon-border group-hover:bg-primary-foreground group-hover:text-primary transition-colors">
-                        JOIN
-                      </div>
-                    </button>
-                  ))
+                        <div className={cn(
+                          "px-3 py-1 rounded-full text-[10px] font-black cartoon-border transition-colors",
+                          canJoin ? "bg-primary group-hover:bg-primary-foreground group-hover:text-primary" : "bg-muted text-muted-foreground"
+                        )}>
+                          {isPlaying ? 'PLAYING' : isFull ? 'FULL' : 'JOIN'}
+                        </div>
+                      </button>
+                    );
+                  })
                 )}
               </div>
             </div>

@@ -11,9 +11,10 @@
         "status": { "type": "string", "enum": ["waiting", "playing"] },
         "createdAt": { "type": "number" },
         "playerCount": { "type": "number" },
-        "isTeamMode": { "type": "boolean" }
+        "isTeamMode": { "type": "boolean" },
+        "hostId": { "type": "string" }
       },
-      "required": ["name", "maxPlayers", "status", "playerCount"]
+      "required": ["name", "maxPlayers", "status", "playerCount", "hostId"]
     },
     "Player": {
       "title": "Player",
