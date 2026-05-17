@@ -30,7 +30,7 @@ import { FirestorePermissionError } from '@/firebase/errors';
 export const ArcaneArena: React.FC = () => {
   const db = useFirestore();
   const auth = useAuth();
-  const { user } = useUser();
+  const { user, loading: authLoading } = useUser();
   const [gameState, setGameState] = useState<'setup' | 'playing'>('setup');
   const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
   const [localPlayer, setLocalPlayer] = useState<PlayerState | null>(null);
@@ -45,12 +45,16 @@ export const ArcaneArena: React.FC = () => {
 
   // Authenticate anonymously if not already signed in
   useEffect(() => {
-    if (!user) {
+    if (!authLoading && !user) {
       signInAnonymously(auth).catch((err) => {
-        console.error("Auth failed:", err);
+        if (err.code === 'auth/operation-not-allowed') {
+          console.error("Anonymous auth not enabled in Firebase Console.");
+        } else {
+          console.error("Auth failed:", err);
+        }
       });
     }
-  }, [auth, user]);
+  }, [auth, user, authLoading]);
 
   const handleJoinGame = async (room: RoomData, nickname: string, color: string) => {
     if (!user) return;

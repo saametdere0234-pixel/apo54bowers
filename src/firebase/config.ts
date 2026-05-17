@@ -1,15 +1,14 @@
 
 /**
  * Firebase configuration object.
- * REPLACE these placeholders with your actual project values from the Firebase Console:
- * Project Settings > General > Your apps > Firebase SDK snippet > Config
+ * These values are specific to your project and allow the SDK to communicate with Firebase services.
  */
 export const firebaseConfig = {
-  apiKey: "AIzaSy-REPLACE-WITH-YOUR-ACTUAL-API-KEY",
-  authDomain: "arcane-arena-game.firebaseapp.com",
-  projectId: "arcane-arena-game",
-  storageBucket: "arcane-arena-game.firebasestorage.app",
-  messagingSenderId: "123456789012",
-  appId: "1:123456789012:web:abcdef1234567890",
-  measurementId: "G-EXAMPLE"
+  apiKey: "AIzaSyBdJKsiBeJcADg_xbZ9KpRBLGMGfYEPnvI",
+  authDomain: "studio-3262291216-4a495.firebaseapp.com",
+  databaseURL: "https://studio-3262291216-4a495-default-rtdb.firebaseio.com",
+  projectId: "studio-3262291216-4a495",
+  storageBucket: "studio-3262291216-4a495.firebasestorage.app",
+  messagingSenderId: "587821173783",
+  appId: "1:587821173783:web:9eda17f364240ae0976052"
 };
