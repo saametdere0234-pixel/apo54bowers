@@ -87,7 +87,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     aimAngleRef.current = aimAngle;
   }, [aimAngle]);
 
-  // Sync Combat Hits (Indicators) from Server
   useEffect(() => {
     if (!roomId) return;
     const hitsRef = ref(db, `rooms/${roomId}/hits`);
@@ -108,7 +107,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     return () => unsubAdded();
   }, [roomId, db]);
 
-  // Sync Projectiles from Server
   useEffect(() => {
     if (!roomId) return;
     const roomProjRef = ref(db, `rooms/${roomId}/projectiles`);
@@ -245,7 +243,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const player = playerRef.current;
       const targetDash = targetDashRef.current;
 
-      // Dash movement
       if (targetDash && player.hp > 0) {
         const dx = targetDash.x - player.x;
         const dy = targetDash.y - player.y;
@@ -269,21 +266,18 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Reloading
       if (player.isReloading && reloadStartTime > 0) {
         if (Date.now() - reloadStartTime >= RELOAD_TIME_MS) {
           onPlayerUpdate({ isReloading: false, ammo: PLAYER_MAX_AMMO });
         }
       }
 
-      // Indicators Update
       indicatorsRef.current = indicatorsRef.current.map(ind => ({
         ...ind,
         y: ind.y - 50 * deltaTime,
         life: ind.life - deltaTime * 1.5
       })).filter(ind => ind.life > 0);
 
-      // Projectiles Update
       projectilesRef.current = projectilesRef.current.map(p => {
         if (!p.active) return p;
         const dx = p.vx * deltaTime;
@@ -305,7 +299,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           remotePlayersRef.current.forEach(rp => {
             if (isHit || rp.hp <= 0) return;
             
-            // Friendly fire check
             if (isTeamMode && player.team === rp.team) return;
 
             const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
@@ -352,7 +345,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.save();
       ctx.translate(centerX - player.x, centerY - player.y);
 
-      // Arena Floor
       ctx.beginPath();
       ctx.arc(0, 0, ARENA_RADIUS_PX, 0, Math.PI * 2);
       ctx.fillStyle = '#C8E6C9';
@@ -361,7 +353,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.lineWidth = 10;
       ctx.stroke();
 
-      // Polka Dot Grid
       ctx.fillStyle = 'rgba(46, 125, 50, 0.1)';
       const dotSpacing = 80;
       for (let x = -ARENA_RADIUS_PX; x <= ARENA_RADIUS_PX; x += dotSpacing) {
@@ -374,7 +365,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Aim Trajectory
       if (isAimingRef.current && player.hp > 0) {
         ctx.beginPath();
         ctx.setLineDash([12, 12]);
@@ -390,7 +380,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.setLineDash([]);
       }
 
-      // Resonance Circle (DASH radius)
       if (player.hp > 0) {
         ctx.beginPath();
         ctx.setLineDash([10, 15]);
@@ -401,7 +390,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.setLineDash([]);
       }
 
-      // Projectiles
       projectilesRef.current.forEach(p => {
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -425,7 +413,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color, player.team);
       }
 
-      // Damage Indicators
       indicatorsRef.current.forEach(ind => {
         ctx.save();
         ctx.font = `black ${28 + (1 - ind.life) * 15}px Space Grotesk`;
@@ -447,7 +434,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       
       let outlineColor = '#000000';
       if (isTeamMode && team) {
-        // Adjusted shades to be deeper to prevent blending with characters
         outlineColor = team === 'red' ? '#B71C1C' : '#1565C0';
       }
 
@@ -456,13 +442,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.fillStyle = primaryColor;
       ctx.fill();
       ctx.strokeStyle = outlineColor;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 4;
       ctx.stroke();
 
       const eyeOffset = 6;
       const eyeRadius = 4;
       
-      // Eye movement logic: eyes face targetDashPos if it exists, else aimAngle
       let lookAngle = angle;
       if (targetDashRef.current && playerRef.current.id === (isLocal ? playerRef.current.id : '')) {
          const dx = targetDashRef.current.x - x;

@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Gamepad2, Check, Users, Plus, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDatabase, useDbList } from '@/firebase';
-import { ref, push, set } from 'firebase/database';
+import { ref, push, set, remove } from 'firebase/database';
 import { RoomData } from '@/lib/game-types';
 
 interface LobbyProps {
@@ -39,6 +39,23 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   const [isTeamMode, setIsTeamMode] = useState(false);
 
   const { data: rooms, loading: isLoadingRooms } = useDbList<RoomData>('rooms');
+
+  // Automatic Room Maintenance
+  useEffect(() => {
+    if (rooms && rooms.length > 0) {
+      const now = Date.now();
+      rooms.forEach(room => {
+        // Delete if empty
+        if (room.playerCount <= 0 && room.id) {
+          remove(ref(db, `rooms/${room.id}`));
+        }
+        // Delete if stale (e.g. 1 hour old)
+        if (room.createdAt && (now - room.createdAt > 3600000) && room.id) {
+          remove(ref(db, `rooms/${room.id}`));
+        }
+      });
+    }
+  }, [rooms, db]);
 
   const handleNext = () => {
     if (nickname.trim()) setStep('rooms');

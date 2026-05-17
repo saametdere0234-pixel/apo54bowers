@@ -87,7 +87,7 @@ export const ArcaneArena: React.FC = () => {
           lastUpdated: Date.now(),
           angle: 0,
           color,
-          ...(assignedTeam ? { team: assignedTeam } : {}) // Only add team if assigned
+          ...(assignedTeam ? { team: assignedTeam } : {})
         };
 
         currentRoom.playerCount = (currentRoom.playerCount || 0) + 1;
@@ -151,12 +151,11 @@ export const ArcaneArena: React.FC = () => {
         const playerRef = ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`);
         const roomRef = ref(db, `rooms/${currentRoomId}`);
         
-        // Remove player and update count. If count hits 0, delete room.
         remove(playerRef);
         runTransaction(roomRef, (room) => {
           if (room) {
             room.playerCount = (room.playerCount || 0) - 1;
-            if (room.playerCount <= 0) return null; // Deletes the room document
+            if (room.playerCount <= 0) return null; 
           }
           return room;
         });

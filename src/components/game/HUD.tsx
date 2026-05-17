@@ -43,7 +43,6 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
 
   return (
     <div className={cn("fixed inset-0 pointer-events-none p-6 transition-colors duration-1000", isDead && "bg-black/20")}>
-      {/* Death Overlay */}
       {isDead && (
         <div className="absolute inset-x-0 bottom-32 flex flex-col items-center justify-center animate-in slide-in-from-bottom-8 duration-500">
            <div className="flex flex-col items-center gap-4">
@@ -60,9 +59,7 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
         </div>
       )}
 
-      {/* Bottom HUD */}
       <div className="absolute bottom-6 left-6 right-6 flex justify-between items-end">
-        {/* Local Player Info */}
         {!isDead ? (
           <div className="hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow">
             <div className="flex items-center justify-between">
@@ -100,7 +97,6 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
           </div>
         ) : <div />}
 
-        {/* Ammo & Reload */}
         {!isDead ? (
           <div className="hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow">
             <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider mb-2">
@@ -142,7 +138,6 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
         ) : <div />}
       </div>
 
-      {/* Scoreboard */}
       {showScoreboard && (
         <div className={cn(
           "absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex gap-8 pointer-events-auto",
@@ -190,7 +185,6 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
             </div>
           ) : (
             <>
-              {/* Blue Team Scoreboard (Left) */}
               <div className="flex-1 hud-bubble p-6 border-blue-500/50 cartoon-shadow animate-in slide-in-from-left-8 duration-300">
                 <h2 className="text-xl font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-blue-500 pb-2 text-blue-600">Blue Team</h2>
                 <div className="space-y-6">
@@ -233,7 +227,6 @@ export const HUD: React.FC<HUDProps> = ({ player, remotePlayers, reloadStartTime
                 </div>
               </div>
 
-              {/* Red Team Scoreboard (Right) */}
               <div className="flex-1 hud-bubble p-6 border-red-500/50 cartoon-shadow animate-in slide-in-from-right-8 duration-300">
                 <h2 className="text-xl font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-red-500 pb-2 text-red-600">Red Team</h2>
                 <div className="space-y-6">
