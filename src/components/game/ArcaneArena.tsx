@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -42,6 +41,7 @@ export const ArcaneArena: React.FC = () => {
   const [localPlayer, setLocalPlayer] = useState<PlayerState | null>(null);
   const [remotePlayers, setRemotePlayers] = useState<PlayerState[]>([]);
   const [reloadStartTime, setReloadStartTime] = useState(0);
+  const [lastShotTime, setLastShotTime] = useState(0);
   const [showScoreboard, setShowScoreboard] = useState(false);
   const [showEscMenu, setShowEscMenu] = useState(false);
   const [showHitFlash, setShowHitFlash] = useState(false);
@@ -49,7 +49,6 @@ export const ArcaneArena: React.FC = () => {
   
   const lastHpRef = useRef<number>(PLAYER_MAX_HP);
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const hasInitializedSpawnRef = useRef(false);
 
   const { data: rooms } = useDbList<RoomData>('rooms');
   const currentRoom = rooms?.find(r => r.id === currentRoomId);
@@ -122,7 +121,6 @@ export const ArcaneArena: React.FC = () => {
       setCurrentRoomId(room.id);
       setLocalPlayer(localData);
       lastHpRef.current = localData.hp;
-      hasInitializedSpawnRef.current = false;
       setGameState('in-room');
     } catch (e) {
       console.error("Failed to join room:", e);
@@ -251,7 +249,6 @@ export const ArcaneArena: React.FC = () => {
   useEffect(() => {
     if (currentRoom?.status === 'playing' && localPlayer && currentRoom.startTime) {
       const remaining = currentRoom.startTime - Date.now();
-      // If we're in the "3 2 1" countdown phase, position players at spawns
       if (remaining > 0 && remaining < 3500) {
         const players = [localPlayer, ...remotePlayers].sort((a, b) => a.id.localeCompare(b.id));
         const myIndex = players.findIndex(p => p.id === localPlayer.id);
@@ -305,7 +302,7 @@ export const ArcaneArena: React.FC = () => {
           needsUpdate = true;
         }
         
-        if (currentRoom.status !== 'waiting') {
+        if (currentRoom.status !== 'waiting' && currentRoom.status !== 'game-over' && currentRoom.status !== 'round-over') {
           updates.status = 'waiting';
           needsUpdate = true;
         }
@@ -321,7 +318,6 @@ export const ArcaneArena: React.FC = () => {
         if (id === user.uid) {
           setLocalPlayer(prev => {
             if (!prev) return data;
-            // Map Glitch Fix: Enforce radius strictly in incoming updates
             const dist = Math.sqrt(data.x * data.x + data.y * data.y);
             if (dist >= ARENA_RADIUS_PX) {
               const angle = Math.atan2(data.y, data.x);
@@ -353,7 +349,6 @@ export const ArcaneArena: React.FC = () => {
     setLocalPlayer(prev => {
       if (!prev) return null;
       
-      // Map Glitch Fix: Enforce boundary in local state update
       if (updateData.x !== undefined && updateData.y !== undefined) {
         const dist = Math.sqrt(updateData.x * updateData.x + updateData.y * updateData.y);
         if (dist >= ARENA_RADIUS_PX) {
@@ -395,6 +390,7 @@ export const ArcaneArena: React.FC = () => {
 
   const handleShoot = useCallback((projectile: Omit<Projectile, 'id' | 'distanceTraveled' | 'active'>) => {
     if (!currentRoomId) return;
+    setLastShotTime(Date.now());
     const projectilesRef = ref(db, `rooms/${currentRoomId}/projectiles`);
     const newProjRef = push(projectilesRef);
     set(newProjRef, {
@@ -439,13 +435,20 @@ export const ArcaneArena: React.FC = () => {
       roundStartTime: Date.now() + 3000,
       roundWins: {},
       draws: 0,
-      matchWinner: null
+      matchWinner: null,
+      lastWinner: null
     });
   }, [currentRoomId, db]);
 
   const handleResetToLobby = useCallback(() => {
     if (!currentRoomId) return;
-    update(ref(db, `rooms/${currentRoomId}`), { status: 'waiting' });
+    update(ref(db, `rooms/${currentRoomId}`), { 
+      status: 'waiting',
+      matchWinner: null,
+      lastWinner: null,
+      roundWins: {},
+      draws: 0
+    });
   }, [currentRoomId, db]);
 
   const handleSwitchTeam = useCallback((team: 'red' | 'blue') => {
@@ -513,6 +516,7 @@ export const ArcaneArena: React.FC = () => {
         localPlayer={localPlayer} 
         remotePlayers={remotePlayers} 
         reloadStartTime={reloadStartTime}
+        lastShotTime={lastShotTime}
         isMenuOpen={showEscMenu}
         onPlayerUpdate={updateLocalPlayer} 
         onShoot={handleShoot}
@@ -523,12 +527,14 @@ export const ArcaneArena: React.FC = () => {
         lastWinner={currentRoom?.lastWinner}
         matchWinner={currentRoom?.matchWinner}
         onResetToLobby={handleResetToLobby}
+        isHost={currentRoom?.hostId === user?.uid}
       />
       
       <HUD 
         player={localPlayer} 
         remotePlayers={remotePlayers}
         reloadStartTime={reloadStartTime}
+        lastShotTime={lastShotTime}
         showScoreboard={showScoreboard}
         showEscMenu={showEscMenu}
         onLeave={handleLeaveGame}

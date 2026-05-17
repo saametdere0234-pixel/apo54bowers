@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
@@ -44,6 +43,7 @@ interface ArenaCanvasProps {
   localPlayer: PlayerState;
   remotePlayers: PlayerState[];
   reloadStartTime: number;
+  lastShotTime: number;
   isMenuOpen: boolean;
   onPlayerUpdate: (update: Partial<PlayerState>) => void;
   onShoot: (projectile: Omit<Projectile, 'id' | 'distanceTraveled' | 'active'>) => void;
@@ -54,6 +54,7 @@ interface ArenaCanvasProps {
   lastWinner?: string;
   matchWinner?: string;
   onResetToLobby: () => void;
+  isHost?: boolean;
 }
 
 export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({ 
@@ -61,6 +62,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   localPlayer, 
   remotePlayers, 
   reloadStartTime,
+  lastShotTime,
   isMenuOpen,
   onPlayerUpdate,
   onShoot,
@@ -70,7 +72,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   roomStatus,
   lastWinner,
   matchWinner,
-  onResetToLobby
+  onResetToLobby,
+  isHost
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -81,9 +84,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const particlesRef = useRef<Particle[]>([]);
   const playerDeathHandledRef = useRef<Record<string, boolean>>({});
   
-  const [lastShotTime, setLastShotTime] = useState(0);
   const [targetDashPos, setTargetDashPos] = useState<{x: number, y: number} | null>(null);
-  
   const [isAiming, setIsAiming] = useState(false);
   const [aimAngle, setAimAngle] = useState(0);
 
@@ -175,17 +176,17 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   }, [roomId, db]);
 
   const spawnSmokeParticles = useCallback((x: number, y: number) => {
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 15; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const speed = Math.random() * 60 + 20;
+      const speed = Math.random() * 40 + 10;
       particlesRef.current.push({
         x,
         y,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
-        life: 1,
-        size: Math.random() * 15 + 10,
-        color: `rgba(158, 158, 158, ${0.5 + Math.random() * 0.3})`
+        life: 0.8 + Math.random() * 0.4,
+        size: Math.random() * 12 + 6,
+        color: `rgba(180, 180, 180, ${0.4 + Math.random() * 0.2})`
       });
     }
   }, []);
@@ -233,8 +234,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const player = playerRef.current;
     if (player.ammo <= 0 || player.isReloading) return;
     
-    const now = Date.now();
-    if (now - lastShotTime < SHOT_COOLDOWN_MS) return;
+    if (Date.now() - lastShotTime < SHOT_COOLDOWN_MS) return;
 
     setIsAiming(true);
     const worldPos = screenToWorld(e.clientX, e.clientY);
@@ -244,10 +244,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   }, [lastShotTime, screenToWorld, onPlayerUpdate, isLocked]);
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
-    if (isLocked() || e.button !== 0 || !isAimingRef.current) return;
+    if (isLocked() || e.button !== 0 || !isAimingRef.current) {
+      setIsAiming(false);
+      return;
+    }
 
     const player = playerRef.current;
-    const now = Date.now();
     const angle = aimAngleRef.current;
 
     onShoot({
@@ -256,11 +258,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       y: player.y,
       vx: Math.cos(angle) * PROJECTILE_SPEED,
       vy: Math.sin(angle) * PROJECTILE_SPEED,
-      startTime: now,
+      startTime: Date.now(),
       color: player.color || '#FFEB3B'
     });
 
-    setLastShotTime(now);
     const newAmmo = player.ammo - 1;
     onPlayerUpdate({ ammo: newAmmo, angle });
 
@@ -307,7 +308,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
       const player = playerRef.current;
 
-      // Handle Death Effects for all players
       const allPlayers = [playerRef.current, ...remotePlayersRef.current];
       allPlayers.forEach(p => {
         if (p.hp <= 0 && !playerDeathHandledRef.current[p.id]) {
@@ -318,16 +318,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       });
 
-      if (isMenuOpenRef.current) {
-        render();
-        animationFrameId = requestAnimationFrame(update);
-        return;
-      }
-
-      const targetDash = targetDashRef.current;
-
-      // Only move if not in countdown or menu
       if (!isLocked()) {
+        const targetDash = targetDashRef.current;
         if (targetDash && player.hp > 0) {
           const dx = targetDash.x - player.x;
           const dy = targetDash.y - player.y;
@@ -343,12 +335,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
             let newX = player.x + dx * Math.min(ratio, 1);
             let newY = player.y + dy * Math.min(ratio, 1);
             
-            // Map Glitch Fix: Bound position strictly with player radius buffer
+            // Map Glitch Fix: Added a 5px safety buffer to boundary clamping
             const d = Math.sqrt(newX * newX + newY * newY);
-            if (d >= ARENA_RADIUS_PX - 22) {
+            if (d >= ARENA_RADIUS_PX - 27) {
               const a = Math.atan2(newY, newX);
-              newX = Math.cos(a) * (ARENA_RADIUS_PX - 25);
-              newY = Math.sin(a) * (ARENA_RADIUS_PX - 25);
+              newX = Math.cos(a) * (ARENA_RADIUS_PX - 32);
+              newY = Math.sin(a) * (ARENA_RADIUS_PX - 32);
               setTargetDashPos(null);
             }
             onPlayerUpdate({ x: newX, y: newY, angle: dashAngle });
@@ -362,23 +354,20 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       }
 
-      // Update Indicators
       indicatorsRef.current = indicatorsRef.current.map(ind => ({
         ...ind,
         y: ind.y - 50 * deltaTime,
         life: ind.life - deltaTime * 1.5
       })).filter(ind => ind.life > 0);
 
-      // Update Particles (Smoke)
       particlesRef.current = particlesRef.current.map(p => ({
         ...p,
         x: p.x + p.vx * deltaTime,
         y: p.y + p.vy * deltaTime,
         life: p.life - deltaTime,
-        size: p.size * (1 + deltaTime * 0.5) // Smoke expands
+        size: p.size * (1 + deltaTime * 0.2)
       })).filter(p => p.life > 0);
 
-      // Update Projectiles
       projectilesRef.current = projectilesRef.current.map(p => {
         if (!p.active) return p;
         const dx = p.vx * deltaTime;
@@ -391,7 +380,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         const nextX = p.x + dx;
         const nextY = p.y + dy;
 
-        if (Math.sqrt(nextX * nextX + nextY * nextY) > ARENA_RADIUS_PX) {
+        if (Math.sqrt(nextX * nextX + nextY * nextY) > ARENA_RADIUS_PX - 5) {
           return { ...p, active: false };
         }
 
@@ -494,18 +483,16 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.setLineDash([]);
       }
 
-      // Particles (Smoke)
       particlesRef.current.forEach(p => {
         ctx.save();
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
         ctx.fillStyle = p.color;
-        ctx.globalAlpha = p.life;
+        ctx.globalAlpha = Math.max(0, p.life);
         ctx.fill();
         ctx.restore();
       });
 
-      // Projectiles
       projectilesRef.current.forEach(p => {
         ctx.save();
         ctx.translate(p.x, p.y);
@@ -519,7 +506,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.restore();
       });
 
-      // Players
       remotes.forEach(p => {
         if (p.hp > 0) {
           drawPlayer(ctx, p.x, p.y, p.nickname, false, p.angle, p.hp, p.color, p.team);
@@ -530,7 +516,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color, player.team);
       }
 
-      // Damage Indicators
       indicatorsRef.current.forEach(ind => {
         ctx.save();
         ctx.font = `black ${28 + (1 - ind.life) * 15}px Space Grotesk`;
@@ -545,7 +530,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
       ctx.restore();
 
-      // Match Overlays
       if (roomStatusRef.current === 'round-over' || roomStatusRef.current === 'game-over') {
          ctx.save();
          ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
@@ -584,10 +568,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
          ctx.restore();
       }
 
-      // Match Countdown Overlay
       if (matchStartTimeRef.current && roomStatusRef.current === 'playing') {
         const remaining = matchStartTimeRef.current - Date.now();
-        if (remaining > -1000) { // Keep "GO" for 1s
+        if (remaining > -1000) {
           ctx.save();
           ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
           ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -636,7 +619,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const eyeRadius = 4;
       
       let lookAngle = angle;
-      if (targetDashRef.current && playerRef.current.id === (isLocal ? playerRef.current.id : '')) {
+      if (targetDashRef.current && isLocal) {
          const dx = targetDashRef.current.x - x;
          const dy = targetDashRef.current.y - y;
          lookAngle = Math.atan2(dy, dx);
@@ -711,12 +694,19 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
       {roomStatus === 'game-over' && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 translate-y-32 flex flex-col items-center gap-4 pointer-events-auto">
-          <Button 
-            onClick={onResetToLobby}
-            className="h-16 px-10 text-2xl font-black cartoon-border cartoon-shadow bg-primary text-black hover:scale-105 transition-transform uppercase italic"
-          >
-            Return to Lobby
-          </Button>
+          {isHost && (
+            <Button 
+              onClick={onResetToLobby}
+              className="h-16 px-10 text-2xl font-black cartoon-border cartoon-shadow bg-primary text-black hover:scale-105 transition-transform uppercase italic"
+            >
+              Return to Lobby
+            </Button>
+          )}
+          {!isHost && (
+             <div className="hud-bubble px-6 py-3 font-black uppercase text-sm animate-pulse">
+                Waiting for Host to return to Lobby...
+             </div>
+          )}
         </div>
       )}
     </div>

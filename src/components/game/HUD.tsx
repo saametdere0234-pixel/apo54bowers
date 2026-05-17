@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect } from 'react';
@@ -9,7 +8,8 @@ import {
   PLAYER_MAX_AMMO, 
   RELOAD_TIME_MS, 
   ROUND_DURATION_MS,
-  WINS_TO_VICTORY
+  WINS_TO_VICTORY,
+  SHOT_COOLDOWN_MS
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -18,6 +18,7 @@ interface HUDProps {
   player: PlayerState;
   remotePlayers: PlayerState[];
   reloadStartTime: number;
+  lastShotTime: number;
   showScoreboard: boolean;
   showEscMenu: boolean;
   onLeave: () => void;
@@ -32,6 +33,7 @@ export const HUD: React.FC<HUDProps> = ({
   player, 
   remotePlayers, 
   reloadStartTime, 
+  lastShotTime,
   showScoreboard, 
   showEscMenu,
   onLeave,
@@ -43,12 +45,14 @@ export const HUD: React.FC<HUDProps> = ({
 }) => {
   const allPlayers = [player, ...remotePlayers];
   const isDead = player.hp <= 0;
-  const [localProgress, setLocalProgress] = useState(0);
+  const [reloadProgress, setReloadProgress] = useState(0);
+  const [shotCooldownProgress, setShotCooldownProgress] = useState(0);
   const [timeLeft, setTimeLeft] = useState(ROUND_DURATION_MS / 1000);
+  const [isShaking, setIsShaking] = useState(false);
 
   useEffect(() => {
     if (!player.isReloading || reloadStartTime === 0) {
-      setLocalProgress(0);
+      setReloadProgress(0);
       return;
     }
     
@@ -56,7 +60,7 @@ export const HUD: React.FC<HUDProps> = ({
     const update = () => {
       const elapsed = Date.now() - reloadStartTime;
       const progress = Math.min(1, elapsed / RELOAD_TIME_MS);
-      setLocalProgress(progress);
+      setReloadProgress(progress);
       if (progress < 1) {
         frame = requestAnimationFrame(update);
       }
@@ -64,6 +68,37 @@ export const HUD: React.FC<HUDProps> = ({
     frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
   }, [player.isReloading, reloadStartTime]);
+
+  useEffect(() => {
+    if (lastShotTime === 0) return;
+    
+    let frame: number;
+    const update = () => {
+      const elapsed = Date.now() - lastShotTime;
+      const progress = Math.min(1, elapsed / SHOT_COOLDOWN_MS);
+      setShotCooldownProgress(progress);
+      if (progress < 1) {
+        frame = requestAnimationFrame(update);
+      }
+    };
+    frame = requestAnimationFrame(update);
+    return () => cancelAnimationFrame(frame);
+  }, [lastShotTime]);
+
+  // Handle shake animation when clicking on cooldown
+  useEffect(() => {
+    const handleMouseDown = (e: MouseEvent) => {
+      if (e.button === 0 && !isDead && roomStatus === 'playing') {
+        const now = Date.now();
+        if (now - lastShotTime < SHOT_COOLDOWN_MS && player.ammo > 0 && !player.isReloading) {
+          setIsShaking(true);
+          setTimeout(() => setIsShaking(false), 200);
+        }
+      }
+    };
+    window.addEventListener('mousedown', handleMouseDown);
+    return () => window.removeEventListener('mousedown', handleMouseDown);
+  }, [lastShotTime, isDead, roomStatus, player.ammo, player.isReloading]);
 
   useEffect(() => {
     if (!roundStartTime || roomStatus !== 'playing') {
@@ -92,7 +127,6 @@ export const HUD: React.FC<HUDProps> = ({
       isDead && "bg-black/20",
       showEscMenu && "bg-black/30"
     )}>
-      {/* Timer Overlay */}
       {roomStatus === 'playing' && (
         <div className="absolute top-6 left-1/2 -translate-x-1/2">
            <div className={cn(
@@ -105,7 +139,6 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {/* ESC Menu: Leave Button */}
       {showEscMenu && (
         <div className="absolute top-6 left-6 pointer-events-auto animate-in slide-in-from-top-4 duration-300">
           <Button 
@@ -118,7 +151,7 @@ export const HUD: React.FC<HUDProps> = ({
         </div>
       )}
 
-      {isDead && (
+      {isDead && roomStatus === 'playing' && (
         <div className="absolute inset-x-0 bottom-32 flex flex-col items-center justify-center animate-in slide-in-from-bottom-8 duration-500">
            <div className="flex flex-col items-center gap-4">
               <div className="bg-destructive p-4 rounded-full border-4 border-black cartoon-shadow animate-bounce">
@@ -173,7 +206,10 @@ export const HUD: React.FC<HUDProps> = ({
         ) : <div />}
 
         {!isDead ? (
-          <div className="hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow">
+          <div className={cn(
+            "hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow transition-transform",
+            isShaking && "animate-shake"
+          )}>
             <div className="flex justify-between items-center text-xs font-bold uppercase tracking-wider mb-2">
               <span className="flex items-center gap-1">
                 <Zap className="w-4 h-4 fill-primary text-primary" /> 
@@ -188,24 +224,37 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
             
             <div className="flex gap-2 justify-center mb-3">
-              {Array.from({ length: PLAYER_MAX_AMMO }).map((_, i) => (
-                <div 
-                  key={i} 
-                  className={cn(
-                    "w-10 h-10 rounded-xl border-4 transition-all duration-200",
-                    !player.isReloading && i < player.ammo 
-                      ? 'bg-primary border-black rotate-6 scale-110' 
-                      : 'bg-muted border-black/20 opacity-30 -rotate-3'
-                  )}
-                />
-              ))}
+              {Array.from({ length: PLAYER_MAX_AMMO }).map((_, i) => {
+                const isActive = !player.isReloading && i < player.ammo;
+                const isCurrent = isActive && i === player.ammo - 1;
+                const showCooldown = isCurrent && shotCooldownProgress < 1;
+
+                return (
+                  <div 
+                    key={i} 
+                    className={cn(
+                      "relative w-10 h-10 rounded-xl border-4 transition-all duration-200 overflow-hidden",
+                      isActive 
+                        ? 'bg-primary border-black rotate-6 scale-110' 
+                        : 'bg-muted border-black/20 opacity-30 -rotate-3'
+                    )}
+                  >
+                    {showCooldown && (
+                      <div 
+                        className="absolute inset-0 bg-black/40"
+                        style={{ height: `${(1 - shotCooldownProgress) * 100}%` }}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {player.isReloading && (
                <div className="h-3 w-full bg-muted cartoon-border overflow-hidden rounded-full">
                   <div 
                     className="h-full bg-secondary"
-                    style={{ width: `${localProgress * 100}%` }}
+                    style={{ width: `${reloadProgress * 100}%` }}
                   />
                </div>
             )}
@@ -213,7 +262,6 @@ export const HUD: React.FC<HUDProps> = ({
         ) : <div />}
       </div>
 
-      {/* Sliding Scoreboard from Right */}
       {showScoreboard && (
         <div className="fixed top-1/2 right-6 -translate-y-1/2 flex flex-col gap-4 pointer-events-auto w-72 animate-in slide-in-from-right duration-300">
           {!isTeamMode ? (
@@ -272,7 +320,6 @@ export const HUD: React.FC<HUDProps> = ({
             </div>
           ) : (
             <>
-              {/* Red Team Top */}
               <div className="hud-bubble p-5 border-red-500/50 cartoon-shadow">
                 <div className="flex items-center justify-between border-b-4 border-red-500 pb-2 mb-4">
                   <div className="flex flex-col">
@@ -331,7 +378,6 @@ export const HUD: React.FC<HUDProps> = ({
                 </div>
               </div>
 
-              {/* Blue Team Bottom */}
               <div className="hud-bubble p-5 border-blue-500/50 cartoon-shadow">
                 <div className="flex items-center justify-between border-b-4 border-blue-500 pb-2 mb-4">
                   <div className="flex flex-col">
@@ -392,7 +438,6 @@ export const HUD: React.FC<HUDProps> = ({
             </>
           )}
 
-          {/* Unique Separate Section for Draws */}
           <div className="hud-bubble p-4 bg-muted border-black/10 cartoon-shadow animate-in slide-in-from-right duration-500">
              <div className="flex flex-col items-center justify-center gap-1">
                 <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-40">Match Draws</h3>
