@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: rooms
+    // Fields:
+    //   - name: string
+    //   - maxPlayers: number
+    //   - status: string (waiting, playing)
+    //   - createdAt: number
+    //   - playerCount: number
+    //
+    // Subcollection: players (inside room)
+    // Fields:
+    //   - id: string (matches UID)
+    //   - nickname: string
+    //   - color: string
+    //   - x: number
+    //   - y: number
+    //   - hp: number
+    //   - ammo: number
+    //   - isReloading: boolean
+    //   - angle: number
+    //   - lastUpdated: number
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    match /rooms/{roomId} {
+      // Anyone signed in can browse, create, and join rooms
+      allow read, create: if isAuthenticated();
+      
+      // Allow updating room metadata like playerCount when joining/leaving
+      allow update: if isAuthenticated();
+
+      match /players/{playerId} {
+        // Anyone in the room can see other players
+        allow read: if isAuthenticated();
+        
+        // Players can only create their own character
+        allow create: if isOwner(playerId);
+        
+        // Players can remove themselves
+        allow delete: if isOwner(playerId);
+
+        // Update logic:
+        // 1. Owners can update their own movement/state
+        // 2. Other players can ONLY update the 'hp' field (hitting them)
+        allow update: if isOwner(playerId) 
+                      || (isAuthenticated() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hp', 'lastUpdated']));
+      }
+    }
+  }
+}
