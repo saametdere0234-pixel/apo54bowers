@@ -21,6 +21,7 @@ export interface RoomData {
   playerCount: number;
   isTeamMode?: boolean;
   hostId: string;
+  startTime?: number; // Match start timestamp for countdown
 }
 
 export interface Projectile {
@@ -64,3 +65,11 @@ export const SHOT_COOLDOWN_MS = 500;
 export const RELOAD_TIME_MS = 1500;
 export const DASH_SPEED = 20 * PIXELS_PER_METER; // meters per second
 export const PLAYER_COLLISION_RADIUS = 20;
+
+// Spawn Points at corners
+export const SPAWN_POINTS = [
+  { x: -ARENA_RADIUS_PX * 0.6, y: -ARENA_RADIUS_PX * 0.6 }, // Top Left
+  { x: ARENA_RADIUS_PX * 0.6, y: ARENA_RADIUS_PX * 0.6 },  // Bottom Right
+  { x: ARENA_RADIUS_PX * 0.6, y: -ARENA_RADIUS_PX * 0.6 }, // Top Right
+  { x: -ARENA_RADIUS_PX * 0.6, y: ARENA_RADIUS_PX * 0.6 }  // Bottom Left
+];

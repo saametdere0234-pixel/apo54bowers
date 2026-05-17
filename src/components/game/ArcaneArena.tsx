@@ -11,7 +11,8 @@ import {
   PLAYER_MAX_HP, 
   PLAYER_MAX_AMMO,
   RoomData,
-  Projectile
+  Projectile,
+  SPAWN_POINTS
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
 import { useDatabase, useAuth, useUser, useDbList } from '@/firebase';
@@ -44,6 +45,7 @@ export const ArcaneArena: React.FC = () => {
   
   const lastHpRef = useRef<number>(PLAYER_MAX_HP);
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const hasInitializedSpawnRef = useRef(false);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -61,7 +63,7 @@ export const ArcaneArena: React.FC = () => {
     try {
       const result = await runTransaction(roomRef, (currentRoom) => {
         if (!currentRoom) return undefined; 
-        if (currentRoom.status === 'playing') return; // Cannot join in-progress
+        if (currentRoom.status === 'playing') return; 
         if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; 
         
         let assignedTeam: 'red' | 'blue' | undefined = undefined;
@@ -76,8 +78,8 @@ export const ArcaneArena: React.FC = () => {
         const initialPlayer: PlayerState = {
           id: playerId,
           nickname,
-          x: (Math.random() - 0.5) * 200,
-          y: (Math.random() - 0.5) * 200,
+          x: 0,
+          y: 0,
           hp: PLAYER_MAX_HP,
           ammo: PLAYER_MAX_AMMO,
           isReloading: false,
@@ -113,6 +115,7 @@ export const ArcaneArena: React.FC = () => {
       setCurrentRoomId(room.id);
       setLocalPlayer(localData);
       lastHpRef.current = localData.hp;
+      hasInitializedSpawnRef.current = false;
       setGameState('in-room');
     } catch (e) {
       console.error("Failed to join room:", e);
@@ -142,6 +145,40 @@ export const ArcaneArena: React.FC = () => {
     setShowScoreboard(false);
   }, [currentRoomId, localPlayer, db]);
 
+  const { data: rooms } = useDbList<RoomData>('rooms');
+  const currentRoom = rooms?.find(r => r.id === currentRoomId);
+
+  // Synchronize spawn positions and countdown when match starts
+  useEffect(() => {
+    if (currentRoom?.status === 'playing' && localPlayer && !hasInitializedSpawnRef.current) {
+      hasInitializedSpawnRef.current = true;
+      
+      // Assign spawn point based on index in player list or team
+      const players = [localPlayer, ...remotePlayers].sort((a, b) => a.id.localeCompare(b.id));
+      const myIndex = players.findIndex(p => p.id === localPlayer.id);
+      
+      let spawnIndex = myIndex % 4;
+      if (currentRoom.isTeamMode) {
+        // Teams spawn on opposing sides: Blue left (0, 3), Red right (1, 2)
+        const teamPlayers = players.filter(p => p.team === localPlayer.team);
+        const myTeamIndex = teamPlayers.findIndex(p => p.id === localPlayer.id);
+        
+        if (localPlayer.team === 'blue') {
+          spawnIndex = myTeamIndex === 0 ? 0 : 3;
+        } else {
+          spawnIndex = myTeamIndex === 0 ? 1 : 2;
+        }
+      }
+
+      const spawn = SPAWN_POINTS[spawnIndex];
+      update(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`), {
+        x: spawn.x,
+        y: spawn.y,
+        lastUpdated: Date.now()
+      });
+    }
+  }, [currentRoom?.status, localPlayer?.id, currentRoomId, db]);
+
   useEffect(() => {
     if (!currentRoomId || !user) return;
 
@@ -166,7 +203,7 @@ export const ArcaneArena: React.FC = () => {
               }
               return { ...prev, hp: data.hp, team: data.team };
             }
-            return prev;
+            return { ...prev, x: data.x, y: data.y };
           });
           lastHpRef.current = data.hp;
         } else {
@@ -252,7 +289,10 @@ export const ArcaneArena: React.FC = () => {
 
   const handleStartGame = useCallback(() => {
     if (!currentRoomId) return;
-    update(ref(db, `rooms/${currentRoomId}`), { status: 'playing' });
+    update(ref(db, `rooms/${currentRoomId}`), { 
+      status: 'playing',
+      startTime: Date.now() + 3000 // Countdown starts now, Match starts in 3s
+    });
   }, [currentRoomId, db]);
 
   const handleSwitchTeam = useCallback((team: 'red' | 'blue') => {
@@ -281,9 +321,6 @@ export const ArcaneArena: React.FC = () => {
       window.removeEventListener('keyup', handleKeyUp);
     };
   }, []);
-
-  const { data: rooms } = useDbList<RoomData>('rooms');
-  const currentRoom = rooms?.find(r => r.id === currentRoomId);
 
   if (gameState === 'setup' || !localPlayer) {
     return <Lobby onJoin={handleJoinGame} />;
@@ -329,6 +366,7 @@ export const ArcaneArena: React.FC = () => {
         onShoot={handleShoot}
         onEnemyHit={handleEnemyHit}
         isTeamMode={currentRoom?.isTeamMode}
+        matchStartTime={currentRoom?.startTime}
       />
       
       <HUD 
