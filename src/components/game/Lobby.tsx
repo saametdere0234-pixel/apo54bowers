@@ -19,11 +19,11 @@ interface LobbyProps {
 }
 
 const COLORS = [
-  { name: 'red', hex: '#FF5252' }, // Lightened for better contrast with team outline
+  { name: 'red', hex: '#FF5252' }, 
   { name: 'orange', hex: '#FF9800' },
-  { name: 'pink', hex: '#E91E63' },
+  { name: 'brown', hex: '#795548' },
   { name: 'purple', hex: '#9C27B0' },
-  { name: 'blue', hex: '#64B5F6' }, // Lightened for better contrast with team outline
+  { name: 'blue', hex: '#64B5F6' },
   { name: 'green', hex: '#4CAF50' },
   { name: 'gray', hex: '#808080' },
 ];
