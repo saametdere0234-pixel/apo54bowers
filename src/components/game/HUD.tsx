@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect } from 'react';
@@ -216,8 +215,8 @@ export const HUD: React.FC<HUDProps> = ({
       {roomStatus === 'playing' && (
         <div className="absolute top-6 left-1/2 -translate-x-1/2">
            <div className={cn(
-             "hud-bubble px-6 py-2 flex items-center gap-3 transition-colors",
-             timeLeft <= 10 ? "bg-destructive text-white" : "bg-white"
+             "hud-bubble px-6 py-2 flex items-center gap-3 transition-all duration-300",
+             timeLeft <= 10 ? "bg-destructive text-destructive-foreground border-white scale-110 animate-shake" : "bg-white text-black"
            )}>
               <Timer className={cn("w-5 h-5", timeLeft <= 10 && "animate-pulse")} />
               <span className="text-3xl font-black tabular-nums">{timeLeft}</span>
@@ -474,7 +473,7 @@ export const HUD: React.FC<HUDProps> = ({
                           key={i}
                           className={cn(
                             "w-3 h-3 rounded-sm border-2 transition-all",
-                            blueWins > i ? "bg-blue-600 border-blue-800 scale-110" : "bg-transparent border-blue-200"
+                            blueWins > i ? "bg-blue-600 border-blue-800 scale-110" : "bg-transparent border-red-200"
                           )}
                         />
                       ))}
