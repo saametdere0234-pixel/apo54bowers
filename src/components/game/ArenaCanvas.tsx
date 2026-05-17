@@ -448,7 +448,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       let outlineColor = '#000000';
       if (isTeamMode && team) {
         // Adjusted shades to be deeper to prevent blending with characters
-        outlineColor = team === 'red' ? '#C62828' : '#1565C0';
+        outlineColor = team === 'red' ? '#B71C1C' : '#1565C0';
       }
 
       ctx.beginPath();
