@@ -58,8 +58,9 @@ export const ArcaneArena: React.FC = () => {
 
     try {
       const result = await runTransaction(roomRef, (currentRoom) => {
-        if (!currentRoom) return null;
-        if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; // Full
+        // Return undefined to abort the transaction if conditions are not met
+        if (!currentRoom) return; 
+        if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; 
         
         let assignedTeam: 'red' | 'blue' | undefined = undefined;
         
@@ -69,10 +70,14 @@ export const ArcaneArena: React.FC = () => {
           const blueCount = Object.values(players).filter((p: any) => p.team === 'blue').length;
           
           // Balancing logic: fill the team with fewer players first
-          if (blueCount <= redCount) {
+          if (blueCount < redCount) {
             assignedTeam = 'blue';
-          } else {
+          } else if (redCount < blueCount) {
             assignedTeam = 'red';
+          } else {
+            // Equal counts, fill missing slots (favor blue for tie-breaks)
+            if (blueCount < 2) assignedTeam = 'blue';
+            else assignedTeam = 'red';
           }
         }
 
@@ -103,6 +108,12 @@ export const ArcaneArena: React.FC = () => {
       }
 
       const joinedRoom = result.snapshot.val();
+      // Guard against null snapshot data if the room was deleted immediately after commit
+      if (!joinedRoom || !joinedRoom.players || !joinedRoom.players[playerId]) {
+        console.error("Room data is missing after joining");
+        return;
+      }
+      
       const localData = joinedRoom.players[playerId];
 
       // Cleanup on disconnect
@@ -155,7 +166,7 @@ export const ArcaneArena: React.FC = () => {
         runTransaction(roomRef, (room) => {
           if (room) {
             room.playerCount = (room.playerCount || 0) - 1;
-            if (room.playerCount <= 0) return null; 
+            if (room.playerCount <= 0) return null; // Delete room if last player
           }
           return room;
         });
