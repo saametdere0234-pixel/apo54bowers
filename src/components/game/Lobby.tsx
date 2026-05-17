@@ -40,12 +40,24 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
 
   const { data: rooms, loading: isLoadingRooms } = useDbList<RoomData>('rooms');
 
-  // Automatic Room Maintenance with race condition prevention
+  // Persistence: Load saved profile
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const savedName = localStorage.getItem('arcane_arena_nickname');
+      const savedColor = localStorage.getItem('arcane_arena_color');
+      if (savedName) {
+        setNickname(savedName);
+        if (savedColor) setSelectedColor(savedColor);
+        setStep('rooms'); // Skip to rooms list if identity is known
+      }
+    }
+  }, []);
+
+  // Automatic Room Maintenance
   useEffect(() => {
     if (rooms && rooms.length > 0) {
       const now = Date.now();
       rooms.forEach(room => {
-        // Only delete if the room is at least 10 seconds old to allow the creator to join
         const age = now - (room.createdAt || 0);
         if (room.id && age > 10000) {
           if (room.playerCount <= 0) {
@@ -59,7 +71,13 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   }, [rooms, db]);
 
   const handleNext = () => {
-    if (nickname.trim()) setStep('rooms');
+    if (nickname.trim()) {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('arcane_arena_nickname', nickname.trim());
+        localStorage.setItem('arcane_arena_color', selectedColor);
+      }
+      setStep('rooms');
+    }
   };
 
   const handleCreateRoom = async () => {
