@@ -143,37 +143,41 @@ export const ArcaneArena: React.FC = () => {
   }, [currentRoomId, localPlayer, db]);
 
   useEffect(() => {
-    if (!currentRoomId || !localPlayer) return;
+    if (!currentRoomId || !user) return;
 
     const playersRef = ref(db, `rooms/${currentRoomId}/players`);
     const unsubscribe = onValue(playersRef, (snapshot) => {
-      const others: PlayerState[] = [];
       const val = snapshot.val();
-      
-      if (val) {
-        Object.keys(val).forEach(id => {
-          const data = val[id] as PlayerState;
-          if (id !== localPlayer.id) {
-            others.push(data);
-          } else {
-            if (data.hp !== lastHpRef.current) {
-              if (data.hp < lastHpRef.current) {
+      if (!val) {
+        setRemotePlayers([]);
+        return;
+      }
+
+      const others: PlayerState[] = [];
+      Object.keys(val).forEach(id => {
+        const data = val[id] as PlayerState;
+        if (id === user.uid) {
+          setLocalPlayer(prev => {
+            if (!prev) return data;
+            if (prev.hp !== data.hp || prev.team !== data.team) {
+              if (data.hp < prev.hp) {
                 setShowDamageFlash(true);
                 setTimeout(() => setShowDamageFlash(false), 200);
               }
-              lastHpRef.current = data.hp;
-              setLocalPlayer(prev => prev ? { ...prev, hp: data.hp, team: data.team } : null);
-            } else if (data.team !== localPlayer.team) {
-              setLocalPlayer(prev => prev ? { ...prev, team: data.team } : null);
+              return { ...prev, hp: data.hp, team: data.team };
             }
-          }
-        });
-      }
+            return prev;
+          });
+          lastHpRef.current = data.hp;
+        } else {
+          others.push(data);
+        }
+      });
       setRemotePlayers(others);
     });
 
     return () => unsubscribe();
-  }, [currentRoomId, localPlayer?.id, db]);
+  }, [currentRoomId, user?.uid, db]);
 
   const updateLocalPlayer = useCallback((updateData: Partial<PlayerState>) => {
     setLocalPlayer(prev => {
@@ -252,9 +256,10 @@ export const ArcaneArena: React.FC = () => {
   }, [currentRoomId, db]);
 
   const handleSwitchTeam = useCallback((team: 'red' | 'blue') => {
-    if (!currentRoomId || !localPlayer) return;
-    update(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`), { team });
-  }, [currentRoomId, localPlayer, db]);
+    if (!currentRoomId || !user) return;
+    const playerRef = ref(db, `rooms/${currentRoomId}/players/${user.uid}`);
+    update(playerRef, { team });
+  }, [currentRoomId, user, db]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -319,6 +324,7 @@ export const ArcaneArena: React.FC = () => {
         localPlayer={localPlayer} 
         remotePlayers={remotePlayers} 
         reloadStartTime={reloadStartTime}
+        isMenuOpen={showEscMenu}
         onPlayerUpdate={updateLocalPlayer} 
         onShoot={handleShoot}
         onEnemyHit={handleEnemyHit}

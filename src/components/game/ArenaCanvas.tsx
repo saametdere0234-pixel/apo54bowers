@@ -33,6 +33,7 @@ interface ArenaCanvasProps {
   localPlayer: PlayerState;
   remotePlayers: PlayerState[];
   reloadStartTime: number;
+  isMenuOpen: boolean;
   onPlayerUpdate: (update: Partial<PlayerState>) => void;
   onShoot: (projectile: Omit<Projectile, 'id' | 'distanceTraveled' | 'active'>) => void;
   onEnemyHit: (id: string, damage: number, projectileId: string, x: number, y: number) => void;
@@ -44,6 +45,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   localPlayer, 
   remotePlayers, 
   reloadStartTime,
+  isMenuOpen,
   onPlayerUpdate,
   onShoot,
   onEnemyHit,
@@ -66,6 +68,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const targetDashRef = useRef(targetDashPos);
   const isAimingRef = useRef(false);
   const aimAngleRef = useRef(0);
+  const isMenuOpenRef = useRef(isMenuOpen);
 
   useEffect(() => {
     playerRef.current = localPlayer;
@@ -86,6 +89,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   useEffect(() => {
     aimAngleRef.current = aimAngle;
   }, [aimAngle]);
+
+  useEffect(() => {
+    isMenuOpenRef.current = isMenuOpen;
+  }, [isMenuOpen]);
 
   useEffect(() => {
     if (!roomId) return;
@@ -147,7 +154,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
-    if (playerRef.current.hp <= 0) return;
+    if (isMenuOpenRef.current || playerRef.current.hp <= 0) return;
     const worldPos = screenToWorld(e.clientX, e.clientY);
     const dx = worldPos.x - playerRef.current.x;
     const dy = worldPos.y - playerRef.current.y;
@@ -165,7 +172,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   }, [screenToWorld]);
 
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0 || playerRef.current.hp <= 0) return;
+    if (isMenuOpenRef.current || e.button !== 0 || playerRef.current.hp <= 0) return;
     const player = playerRef.current;
     if (player.ammo <= 0 || player.isReloading) return;
     
@@ -180,7 +187,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   }, [lastShotTime, screenToWorld, onPlayerUpdate]);
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0 || !isAimingRef.current) return;
+    if (isMenuOpenRef.current || e.button !== 0 || !isAimingRef.current) return;
 
     const player = playerRef.current;
     const now = Date.now();
@@ -208,7 +215,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   }, [onShoot, onPlayerUpdate]);
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
-    if (playerRef.current.hp <= 0) return;
+    if (isMenuOpenRef.current || playerRef.current.hp <= 0) return;
     const worldPos = screenToWorld(e.clientX, e.clientY);
     const player = playerRef.current;
     const angle = Math.atan2(worldPos.y - player.y, worldPos.x - player.x);
@@ -221,6 +228,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isMenuOpenRef.current) return;
       const player = playerRef.current;
       if (player.hp <= 0) return;
       if (e.key.toLowerCase() === 'r' && !player.isReloading && player.ammo < PLAYER_MAX_AMMO) {
@@ -239,6 +247,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       if (!lastTimestamp) lastTimestamp = timestamp;
       const deltaTime = (timestamp - lastTimestamp) / 1000;
       lastTimestamp = timestamp;
+
+      if (isMenuOpenRef.current) {
+        render();
+        animationFrameId = requestAnimationFrame(update);
+        return;
+      }
 
       const player = playerRef.current;
       const targetDash = targetDashRef.current;

@@ -5,7 +5,7 @@ import React from 'react';
 import { PlayerState, RoomData } from '@/lib/game-types';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
-import { Shield, Swords, ArrowRightLeft, User, Loader2, Play } from 'lucide-react';
+import { Shield, Swords, ArrowRightLeft, User, Loader2, Play, LogOut } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface PreGameLobbyProps {
@@ -41,7 +41,19 @@ export const PreGameLobby: React.FC<PreGameLobbyProps> = ({
     : allPlayers.length < 2 ? "Need 2+ players to start" : null;
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-6 bg-[#E1F5FE] pattern-dots">
+    <div className="min-h-screen flex items-center justify-center p-6 bg-[#E1F5FE] pattern-dots relative">
+      {/* Leave Button in top-left */}
+      <div className="absolute top-6 left-6 z-50">
+        <Button 
+          onClick={onLeave}
+          variant="destructive"
+          className="h-12 px-6 font-black cartoon-border cartoon-shadow uppercase italic text-lg hover:scale-105 active:scale-95 transition-transform gap-2"
+        >
+          <LogOut className="w-5 h-5" />
+          Leave Game
+        </Button>
+      </div>
+
       <Card className="w-full max-w-2xl cartoon-border cartoon-shadow bg-white animate-in zoom-in-95">
         <CardHeader className="text-center border-b-4 border-black pb-6">
           <div className="flex items-center justify-center gap-2 mb-2">
@@ -99,7 +111,7 @@ export const PreGameLobby: React.FC<PreGameLobbyProps> = ({
                 {localPlayer.team !== 'red' && (
                   <Button 
                     onClick={() => onSwitchTeam('red')}
-                    className="w-full h-8 bg-red-500 hover:bg-red-600 text-white font-black cartoon-border text-[10px] uppercase gap-2"
+                    className="w-full h-8 bg-red-500 hover:bg-blue-600 text-white font-black cartoon-border text-[10px] uppercase gap-2"
                   >
                     <ArrowRightLeft className="w-3 h-3" /> Join Red
                   </Button>
