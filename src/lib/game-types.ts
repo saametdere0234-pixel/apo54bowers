@@ -66,7 +66,7 @@ export const PROJECTILE_SPEED = PROJECTILE_MAX_RANGE_METERS * PIXELS_PER_METER;
 
 export const PLAYER_MAX_HP = 10;
 export const PLAYER_MAX_AMMO = 3;
-export const SHOT_COOLDOWN_MS = 500;
+export const SHOT_COOLDOWN_MS = 500; // Standardized to 0.5 seconds
 export const RELOAD_TIME_MS = 1500;
 export const DASH_SPEED = 20 * PIXELS_PER_METER; // meters per second
 export const PLAYER_COLLISION_RADIUS = 20;

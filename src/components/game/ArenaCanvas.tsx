@@ -298,6 +298,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const newAmmo = player.ammo - 1;
     onPlayerUpdate({ ammo: newAmmo, angle });
 
+    // Automatic reload when ammo hits zero
     if (newAmmo === 0) {
       onPlayerUpdate({ isReloading: true });
     }
