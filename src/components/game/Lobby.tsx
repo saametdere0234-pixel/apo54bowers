@@ -1,23 +1,15 @@
 
 "use client";
 
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Gamepad2, Check, Users, Plus, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useFirestore, useCollection } from '@/firebase';
-import { 
-  collection, 
-  query, 
-  orderBy,
-  doc,
-  setDoc,
-} from 'firebase/firestore';
+import { useDatabase, useDbList } from '@/firebase';
+import { ref, push, set } from 'firebase/database';
 import { RoomData } from '@/lib/game-types';
-import { errorEmitter } from '@/firebase/error-emitter';
-import { FirestorePermissionError } from '@/firebase/errors';
 
 interface LobbyProps {
   onJoin: (room: RoomData, nickname: string, color: string) => void;
@@ -34,17 +26,13 @@ const COLORS = [
 ];
 
 export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
-  const db = useFirestore();
+  const db = useDatabase();
   const [nickname, setNickname] = useState('');
   const [selectedColor, setSelectedColor] = useState(COLORS[4].hex);
   const [step, setStep] = useState<'profile' | 'rooms'>('profile');
   const [isCreating, setIsCreating] = useState(false);
 
-  const roomsQuery = useMemo(() => {
-    return query(collection(db, 'rooms'), orderBy('createdAt', 'desc'));
-  }, [db]);
-
-  const { data: rooms, loading: isLoadingRooms } = useCollection<RoomData>(roomsQuery);
+  const { data: rooms, loading: isLoadingRooms } = useDbList<RoomData>('rooms');
 
   const handleNext = () => {
     if (nickname.trim()) setStep('rooms');
@@ -52,31 +40,29 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
 
   const handleCreateRoom = async () => {
     setIsCreating(true);
-    const roomRef = doc(collection(db, 'rooms'));
+    const roomsRef = ref(db, 'rooms');
+    const newRoomRef = push(roomsRef);
+    
     const roomData = {
       name: `${nickname}'s Arena`,
       maxPlayers: 4,
       status: 'waiting',
       createdAt: Date.now(),
-      playerCount: 0 // Will be incremented by ArcaneArena join logic
+      playerCount: 0
     };
 
-    setDoc(roomRef, roomData)
+    set(newRoomRef, roomData)
       .then(() => {
-        onJoin({ ...roomData, id: roomRef.id }, nickname, selectedColor);
+        onJoin({ ...roomData, id: newRoomRef.key! } as RoomData, nickname, selectedColor);
       })
       .catch((err) => {
-        errorEmitter.emit('permission-error', new FirestorePermissionError({
-          path: roomRef.path,
-          operation: 'create',
-          requestResourceData: roomData,
-        }));
+        console.error("Create room failed:", err);
         setIsCreating(false);
       });
   };
 
   const handleJoinRoom = (room: RoomData) => {
-    if (room.playerCount < room.maxPlayers) {
+    if ((room.playerCount || 0) < room.maxPlayers) {
       onJoin(room, nickname, selectedColor);
     }
   };

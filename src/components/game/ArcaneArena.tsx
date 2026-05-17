@@ -13,22 +13,21 @@ import {
   RoomData
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
-import { useFirestore, useAuth, useUser } from '@/firebase';
+import { useDatabase, useAuth, useUser } from '@/firebase';
 import { 
-  collection, 
-  doc, 
-  updateDoc, 
-  deleteDoc, 
-  onSnapshot,
-  increment,
-  runTransaction
-} from 'firebase/firestore';
+  ref, 
+  onValue, 
+  update, 
+  remove, 
+  runTransaction, 
+  increment as rtdbIncrement,
+  onDisconnect,
+  set
+} from 'firebase/database';
 import { signInAnonymously } from 'firebase/auth';
-import { errorEmitter } from '@/firebase/error-emitter';
-import { FirestorePermissionError } from '@/firebase/errors';
 
 export const ArcaneArena: React.FC = () => {
-  const db = useFirestore();
+  const db = useDatabase();
   const auth = useAuth();
   const { user, loading: authLoading } = useUser();
   const [gameState, setGameState] = useState<'setup' | 'playing'>('setup');
@@ -43,16 +42,9 @@ export const ArcaneArena: React.FC = () => {
   const lastHpRef = useRef<number>(PLAYER_MAX_HP);
   const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Authenticate anonymously if not already signed in
   useEffect(() => {
     if (!authLoading && !user) {
-      signInAnonymously(auth).catch((err) => {
-        if (err.code === 'auth/operation-not-allowed') {
-          console.error("Anonymous auth not enabled in Firebase Console.");
-        } else {
-          console.error("Auth failed:", err);
-        }
-      });
+      signInAnonymously(auth).catch(console.error);
     }
   }, [auth, user, authLoading]);
 
@@ -73,99 +65,86 @@ export const ArcaneArena: React.FC = () => {
       color
     };
 
-    const playerRef = doc(db, 'rooms', room.id, 'players', playerId);
-    const roomRef = doc(db, 'rooms', room.id);
+    const roomRef = ref(db, `rooms/${room.id}`);
+    const playerRef = ref(db, `rooms/${room.id}/players/${playerId}`);
 
     try {
-      await runTransaction(db, async (transaction) => {
-        const roomSnap = await transaction.get(roomRef);
-        if (!roomSnap.exists()) throw new Error("Arena no longer exists!");
+      await runTransaction(roomRef, (currentRoom) => {
+        if (!currentRoom) return null;
+        if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; // Full
         
-        const currentCount = roomSnap.data().playerCount || 0;
-        if (currentCount >= roomSnap.data().maxPlayers) throw new Error("Arena is full!");
-
-        transaction.set(playerRef, initialPlayer);
-        transaction.update(roomRef, { playerCount: increment(1) });
+        currentRoom.playerCount = (currentRoom.playerCount || 0) + 1;
+        if (!currentRoom.players) currentRoom.players = {};
+        currentRoom.players[playerId] = initialPlayer;
+        
+        return currentRoom;
       });
+
+      // Cleanup on disconnect
+      onDisconnect(playerRef).remove();
+      onDisconnect(ref(db, `rooms/${room.id}/playerCount`)).set(rtdbIncrement(-1));
 
       setCurrentRoomId(room.id);
       setLocalPlayer(initialPlayer);
       lastHpRef.current = initialPlayer.hp;
       setGameState('playing');
-    } catch (e: any) {
-      errorEmitter.emit('permission-error', new FirestorePermissionError({
-        path: playerRef.path,
-        operation: 'write',
-        requestResourceData: initialPlayer
-      }));
+    } catch (e) {
+      console.error("Failed to join room:", e);
     }
   };
 
-  // Sync Remote Players and Local Damage
   useEffect(() => {
     if (!currentRoomId || !localPlayer) return;
 
-    const playersRef = collection(db, 'rooms', currentRoomId, 'players');
-    const unsubscribe = onSnapshot(playersRef, (snapshot) => {
+    const playersRef = ref(db, `rooms/${currentRoomId}/players`);
+    const unsubscribe = onValue(playersRef, (snapshot) => {
       const others: PlayerState[] = [];
-      snapshot.forEach((doc) => {
-        const data = doc.data() as PlayerState;
-        if (data.id !== localPlayer.id) {
-          others.push(data);
-        } else {
-          // Sync HP changes (taking damage from others)
-          if (data.hp !== lastHpRef.current) {
-            if (data.hp < lastHpRef.current) {
-              setShowDamageFlash(true);
-              setTimeout(() => setShowDamageFlash(false), 200);
+      const val = snapshot.val();
+      
+      if (val) {
+        Object.keys(val).forEach(id => {
+          const data = val[id] as PlayerState;
+          if (id !== localPlayer.id) {
+            others.push(data);
+          } else {
+            if (data.hp !== lastHpRef.current) {
+              if (data.hp < lastHpRef.current) {
+                setShowDamageFlash(true);
+                setTimeout(() => setShowDamageFlash(false), 200);
+              }
+              lastHpRef.current = data.hp;
+              setLocalPlayer(prev => prev ? { ...prev, hp: data.hp } : null);
             }
-            lastHpRef.current = data.hp;
-            setLocalPlayer(prev => prev ? { ...prev, hp: data.hp } : null);
           }
-        }
-      });
+        });
+      }
       setRemotePlayers(others);
-    }, (err) => {
-      errorEmitter.emit('permission-error', new FirestorePermissionError({
-        path: playersRef.path,
-        operation: 'list',
-      }));
     });
 
-    const cleanup = () => {
-      if (!currentRoomId || !localPlayer) return;
-      const playerRef = doc(db, 'rooms', currentRoomId, 'players', localPlayer.id);
-      const roomRef = doc(db, 'rooms', currentRoomId);
-      
-      deleteDoc(playerRef).catch(() => {});
-      updateDoc(roomRef, { playerCount: increment(-1) }).catch(() => {});
-    };
-
-    window.addEventListener('beforeunload', cleanup);
     return () => {
-      unsubscribe();
-      window.removeEventListener('beforeunload', cleanup);
-      cleanup();
+      if (currentRoomId && localPlayer) {
+        remove(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`));
+        update(ref(db, `rooms/${currentRoomId}`), { playerCount: rtdbIncrement(-1) });
+      }
     };
   }, [currentRoomId, localPlayer?.id, db]);
 
-  const updateLocalPlayer = useCallback((update: Partial<PlayerState>) => {
+  const updateLocalPlayer = useCallback((updateData: Partial<PlayerState>) => {
     setLocalPlayer(prev => {
       if (!prev) return null;
-      const newState = { ...prev, ...update, lastUpdated: Date.now() };
+      const newState = { ...prev, ...updateData, lastUpdated: Date.now() };
       
-      if (update.isReloading === true) {
+      if (updateData.isReloading === true) {
         setReloadStartTime(Date.now());
-      } else if (update.isReloading === false) {
+      } else if (updateData.isReloading === false) {
         setReloadStartTime(0);
       }
 
-      // Throttle Firestore updates
       if (!updateTimeoutRef.current) {
         updateTimeoutRef.current = setTimeout(() => {
           if (currentRoomId) {
-            const playerRef = doc(db, 'rooms', currentRoomId, 'players', prev.id);
-            updateDoc(playerRef, { 
+            const playerRef = ref(db, `rooms/${currentRoomId}/players/${prev.id}`);
+            update(playerRef, { 
               x: newState.x, 
               y: newState.y, 
               angle: newState.angle,
@@ -173,16 +152,10 @@ export const ArcaneArena: React.FC = () => {
               ammo: newState.ammo,
               isReloading: newState.isReloading,
               lastUpdated: Date.now()
-            }).catch(() => {
-              errorEmitter.emit('permission-error', new FirestorePermissionError({
-                path: playerRef.path,
-                operation: 'update',
-                requestResourceData: update
-              }));
             });
           }
           updateTimeoutRef.current = null;
-        }, 50);
+        }, 33); // Higher tick rate for RTDB (30fps sync)
       }
 
       return newState;
@@ -191,15 +164,10 @@ export const ArcaneArena: React.FC = () => {
 
   const handleEnemyHit = useCallback((enemyId: string, damage: number) => {
     if (!currentRoomId) return;
-    
-    const enemyRef = doc(db, 'rooms', currentRoomId, 'players', enemyId);
-    updateDoc(enemyRef, { hp: increment(-damage) })
-      .catch(() => {
-        errorEmitter.emit('permission-error', new FirestorePermissionError({
-          path: enemyRef.path,
-          operation: 'update',
-        }));
-      });
+    const enemyHpRef = ref(db, `rooms/${currentRoomId}/players/${enemyId}/hp`);
+    update(ref(db, `rooms/${currentRoomId}/players/${enemyId}`), {
+      hp: rtdbIncrement(-damage)
+    });
 
     setShowHitFlash(true);
     setTimeout(() => setShowHitFlash(false), 150);
