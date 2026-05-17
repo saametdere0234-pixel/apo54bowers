@@ -1,14 +1,12 @@
-import { initializeApp, getApps } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
 
-const firebaseConfig = {
-  apiKey: "mock-api-key",
-  authDomain: "arcane-arena.firebaseapp.com",
-  projectId: "arcane-arena",
-  storageBucket: "arcane-arena.firebasestorage.app",
-  messagingSenderId: "123456789",
-  appId: "1:123456789:web:abcdef"
-};
+/**
+ * Legacy entry point for Firebase instances.
+ * Preferred usage is via hooks: useFirestore(), useAuth() from `@/firebase`.
+ */
+import { initializeFirebase } from '@/firebase';
 
-const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-export const db = getFirestore(app);
+const { firestore, auth } = initializeFirebase();
+
+// Exported for backward compatibility with components using the legacy 'db' import
+export const db = firestore;
+export { auth };
