@@ -5,7 +5,7 @@ import React from 'react';
 import { PlayerState, RoomData } from '@/lib/game-types';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '@/components/ui/card';
-import { Shield, Swords, ArrowRightLeft, User, Loader2, Play, LogOut } from 'lucide-react';
+import { Shield, ShieldCheck, ArrowRightLeft, User, Loader2, Play, Crown } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface PreGameLobbyProps {
@@ -68,7 +68,10 @@ export const PreGameLobby: React.FC<PreGameLobbyProps> = ({
                   {blueTeam.map(p => (
                     <div key={p.id} className="flex items-center gap-2 bg-blue-50 p-2 rounded-xl border-2 border-blue-200">
                       <div className="w-3 h-3 rounded-full border border-black" style={{ backgroundColor: p.color }} />
-                      <span className="text-xs font-bold uppercase truncate">{p.nickname} {p.id === room.hostId && "👑"}</span>
+                      <span className="text-xs font-bold uppercase truncate flex items-center gap-2">
+                        {p.nickname} 
+                        {p.id === room.hostId && <Crown className="w-3 h-3 fill-primary text-black" />}
+                      </span>
                     </div>
                   ))}
                   {blueTeam.length === 0 && <p className="text-[10px] italic opacity-30 uppercase text-center py-4">No Blue Warriors</p>}
@@ -93,7 +96,10 @@ export const PreGameLobby: React.FC<PreGameLobbyProps> = ({
                   {redTeam.map(p => (
                     <div key={p.id} className="flex items-center gap-2 bg-red-50 p-2 rounded-xl border-2 border-red-200">
                       <div className="w-3 h-3 rounded-full border border-black" style={{ backgroundColor: p.color }} />
-                      <span className="text-xs font-bold uppercase truncate">{p.nickname} {p.id === room.hostId && "👑"}</span>
+                      <span className="text-xs font-bold uppercase truncate flex items-center gap-2">
+                        {p.nickname} 
+                        {p.id === room.hostId && <Crown className="w-3 h-3 fill-primary text-black" />}
+                      </span>
                     </div>
                   ))}
                   {redTeam.length === 0 && <p className="text-[10px] italic opacity-30 uppercase text-center py-4">No Red Warriors</p>}
@@ -116,7 +122,10 @@ export const PreGameLobby: React.FC<PreGameLobbyProps> = ({
                   <div key={p.id} className="flex items-center gap-3 bg-muted/30 p-4 rounded-2xl border-2 border-black/10">
                     <div className="w-5 h-5 rounded-full border-2 border-black" style={{ backgroundColor: p.color }} />
                     <div className="flex flex-col">
-                      <span className="text-sm font-black uppercase tracking-tight">{p.nickname}</span>
+                      <span className="text-sm font-black uppercase tracking-tight flex items-center gap-2">
+                        {p.nickname}
+                        {p.id === room.hostId && <Crown className="w-4 h-4 fill-primary text-black" />}
+                      </span>
                       <span className="text-[8px] font-bold opacity-40 uppercase">{p.id === room.hostId ? 'Host Warrior' : 'Challenger'}</span>
                     </div>
                   </div>
