@@ -2,8 +2,15 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Heart, Zap, Loader2, Skull } from 'lucide-react';
-import { PlayerState, PLAYER_MAX_HP, PLAYER_MAX_AMMO, RELOAD_TIME_MS } from '@/lib/game-types';
+import { Heart, Zap, Loader2, Skull, Timer } from 'lucide-react';
+import { 
+  PlayerState, 
+  PLAYER_MAX_HP, 
+  PLAYER_MAX_AMMO, 
+  RELOAD_TIME_MS, 
+  ROUND_DURATION_MS,
+  WINS_TO_VICTORY
+} from '@/lib/game-types';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 
@@ -15,6 +22,10 @@ interface HUDProps {
   showEscMenu: boolean;
   onLeave: () => void;
   isTeamMode?: boolean;
+  roundStartTime?: number;
+  roomStatus?: string;
+  roundWins?: Record<string, number>;
+  draws?: number;
 }
 
 export const HUD: React.FC<HUDProps> = ({ 
@@ -24,11 +35,16 @@ export const HUD: React.FC<HUDProps> = ({
   showScoreboard, 
   showEscMenu,
   onLeave,
-  isTeamMode 
+  isTeamMode,
+  roundStartTime,
+  roomStatus,
+  roundWins,
+  draws
 }) => {
   const allPlayers = [player, ...remotePlayers];
   const isDead = player.hp <= 0;
   const [localProgress, setLocalProgress] = useState(0);
+  const [timeLeft, setTimeLeft] = useState(30);
 
   useEffect(() => {
     if (!player.isReloading || reloadStartTime === 0) {
@@ -49,14 +65,46 @@ export const HUD: React.FC<HUDProps> = ({
     return () => cancelAnimationFrame(frame);
   }, [player.isReloading, reloadStartTime]);
 
+  useEffect(() => {
+    if (!roundStartTime || roomStatus !== 'playing') {
+      setTimeLeft(30);
+      return;
+    }
+
+    const interval = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((roundStartTime + ROUND_DURATION_MS - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0) clearInterval(interval);
+    }, 200);
+
+    return () => clearInterval(interval);
+  }, [roundStartTime, roomStatus]);
+
   const blueTeam = allPlayers.filter(p => p.team === 'blue');
   const redTeam = allPlayers.filter(p => p.team === 'red');
+
+  const getWins = (id: string) => roundWins?.[id] || 0;
+  const redWins = roundWins?.['team-red'] || 0;
+  const blueWins = roundWins?.['team-blue'] || 0;
 
   return (
     <div className={cn("fixed inset-0 pointer-events-none p-6 transition-all duration-300", 
       isDead && "bg-black/20",
       showEscMenu && "bg-black/30"
     )}>
+      {/* Timer Overlay */}
+      {roomStatus === 'playing' && (
+        <div className="absolute top-6 left-1/2 -translate-x-1/2">
+           <div className={cn(
+             "hud-bubble px-6 py-2 flex items-center gap-3 transition-colors",
+             timeLeft <= 5 ? "bg-destructive text-white" : "bg-white"
+           )}>
+              <Timer className={cn("w-5 h-5", timeLeft <= 5 && "animate-pulse")} />
+              <span className="text-3xl font-black tabular-nums">{timeLeft}</span>
+           </div>
+        </div>
+      )}
+
       {/* ESC Menu: Leave Button */}
       {showEscMenu && (
         <div className="absolute top-6 left-6 pointer-events-auto animate-in slide-in-from-top-4 duration-300">
@@ -80,7 +128,7 @@ export const HUD: React.FC<HUDProps> = ({
                 ELIMINATED
               </h1>
               <p className="text-destructive font-bold uppercase tracking-widest text-sm bg-black px-4 py-1 cartoon-border">
-                Your journey ends here
+                Waiting for next round
               </p>
            </div>
         </div>
@@ -177,15 +225,18 @@ export const HUD: React.FC<HUDProps> = ({
                   return (
                     <div key={p.id} className="space-y-1.5">
                       <div className="flex justify-between items-center">
-                        <span 
-                          className={cn(
-                            "text-xs font-black uppercase tracking-wide",
-                            pIsDead && "line-through opacity-40 decoration-4 decoration-destructive"
-                          )}
-                          style={{ color: !pIsDead ? p.color : undefined }}
-                        >
-                          {p.nickname} {p.id === player.id && "⭐"}
-                        </span>
+                        <div className="flex flex-col">
+                          <span 
+                            className={cn(
+                              "text-xs font-black uppercase tracking-wide",
+                              pIsDead && "line-through opacity-40 decoration-4 decoration-destructive"
+                            )}
+                            style={{ color: !pIsDead ? p.color : undefined }}
+                          >
+                            {p.nickname} {p.id === player.id && "⭐"}
+                          </span>
+                          <span className="text-[10px] font-black opacity-60">WINS: {getWins(p.id)} / {WINS_TO_VICTORY}</span>
+                        </div>
                         {!pIsDead ? (
                           <span className="text-[10px] font-black">{p.hp} HP</span>
                         ) : (
@@ -212,7 +263,10 @@ export const HUD: React.FC<HUDProps> = ({
             <>
               {/* Red Team Top */}
               <div className="hud-bubble p-5 border-red-500/50 cartoon-shadow">
-                <h2 className="text-lg font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-red-500 pb-2 text-red-600">Red Team</h2>
+                <div className="flex items-center justify-between border-b-4 border-red-500 pb-2 mb-4">
+                  <h2 className="text-lg font-black uppercase tracking-tighter text-red-600">Red Team</h2>
+                  <span className="text-xl font-black">{redWins} Wins</span>
+                </div>
                 <div className="space-y-4">
                   {redTeam.length === 0 ? (
                     <p className="text-center text-[9px] font-black opacity-30 uppercase py-2">No Red Warriors</p>
@@ -255,7 +309,10 @@ export const HUD: React.FC<HUDProps> = ({
 
               {/* Blue Team Bottom */}
               <div className="hud-bubble p-5 border-blue-500/50 cartoon-shadow">
-                <h2 className="text-lg font-black uppercase tracking-tighter mb-4 text-center border-b-4 border-blue-500 pb-2 text-blue-600">Blue Team</h2>
+                <div className="flex items-center justify-between border-b-4 border-blue-500 pb-2 mb-4">
+                  <h2 className="text-lg font-black uppercase tracking-tighter text-blue-600">Blue Team</h2>
+                  <span className="text-xl font-black">{blueWins} Wins</span>
+                </div>
                 <div className="space-y-4">
                   {blueTeam.length === 0 ? (
                     <p className="text-center text-[9px] font-black opacity-30 uppercase py-2">No Blue Warriors</p>
@@ -297,6 +354,25 @@ export const HUD: React.FC<HUDProps> = ({
               </div>
             </>
           )}
+
+          {/* Unique Separate Section for Draws */}
+          <div className="hud-bubble p-4 bg-muted border-black/10 cartoon-shadow animate-in slide-in-from-right duration-500">
+             <div className="flex flex-col items-center justify-center gap-1">
+                <h3 className="text-[10px] font-black uppercase tracking-[0.2em] opacity-40">Match Draws</h3>
+                <div className="flex gap-2">
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <div 
+                      key={i}
+                      className={cn(
+                        "w-4 h-4 rounded border-2 transition-all",
+                        (draws || 0) > i ? "bg-black border-black scale-110" : "bg-transparent border-black/10"
+                      )}
+                    />
+                  ))}
+                </div>
+                <span className="text-[8px] font-bold opacity-30 mt-1 uppercase italic">3 draws end the match</span>
+             </div>
+          </div>
         </div>
       )}
     </div>

@@ -17,11 +17,16 @@ export interface RoomData {
   id: string;
   name: string;
   maxPlayers: number;
-  status: 'waiting' | 'playing';
+  status: 'waiting' | 'playing' | 'round-over' | 'game-over';
   playerCount: number;
   isTeamMode?: boolean;
   hostId: string;
   startTime?: number; // Match start timestamp for countdown
+  roundStartTime?: number; // Start of the current 30s round
+  roundWins?: Record<string, number>; // Wins per playerId or team name
+  draws?: number;
+  lastWinner?: string; // ID of winner or "draw"
+  matchWinner?: string; // ID of match winner or "draw"
 }
 
 export interface Projectile {
@@ -66,10 +71,15 @@ export const RELOAD_TIME_MS = 1500;
 export const DASH_SPEED = 20 * PIXELS_PER_METER; // meters per second
 export const PLAYER_COLLISION_RADIUS = 20;
 
-// Spawn Points at corners
+export const ROUND_DURATION_MS = 30000;
+export const WINS_TO_VICTORY = 3;
+export const DRAWS_TO_END = 3;
+
+// Absolute corners of the map (r * sin(45))
+const SPAWN_DIST = ARENA_RADIUS_PX * 0.707;
 export const SPAWN_POINTS = [
-  { x: -ARENA_RADIUS_PX * 0.6, y: -ARENA_RADIUS_PX * 0.6 }, // Top Left
-  { x: ARENA_RADIUS_PX * 0.6, y: ARENA_RADIUS_PX * 0.6 },  // Bottom Right
-  { x: ARENA_RADIUS_PX * 0.6, y: -ARENA_RADIUS_PX * 0.6 }, // Top Right
-  { x: -ARENA_RADIUS_PX * 0.6, y: ARENA_RADIUS_PX * 0.6 }  // Bottom Left
+  { x: -SPAWN_DIST, y: -SPAWN_DIST }, // Top Left
+  { x: SPAWN_DIST, y: SPAWN_DIST },   // Bottom Right
+  { x: SPAWN_DIST, y: -SPAWN_DIST },  // Top Right
+  { x: -SPAWN_DIST, y: SPAWN_DIST }   // Bottom Left
 ];

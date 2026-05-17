@@ -12,7 +12,11 @@ import {
   PLAYER_MAX_AMMO,
   RoomData,
   Projectile,
-  SPAWN_POINTS
+  SPAWN_POINTS,
+  ROUND_DURATION_MS,
+  WINS_TO_VICTORY,
+  DRAWS_TO_END,
+  ARENA_RADIUS_PX
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
 import { useDatabase, useAuth, useUser, useDbList } from '@/firebase';
@@ -63,7 +67,7 @@ export const ArcaneArena: React.FC = () => {
     try {
       const result = await runTransaction(roomRef, (currentRoom) => {
         if (!currentRoom) return undefined; 
-        if (currentRoom.status === 'playing') return; 
+        if (currentRoom.status === 'playing' || currentRoom.status === 'round-over' || currentRoom.status === 'game-over') return; 
         if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; 
         
         let assignedTeam: 'red' | 'blue' | undefined = undefined;
@@ -148,36 +152,134 @@ export const ArcaneArena: React.FC = () => {
   const { data: rooms } = useDbList<RoomData>('rooms');
   const currentRoom = rooms?.find(r => r.id === currentRoomId);
 
-  // Synchronize spawn positions and countdown when match starts
+  // Round referee logic for the Host
   useEffect(() => {
-    if (currentRoom?.status === 'playing' && localPlayer && !hasInitializedSpawnRef.current) {
-      hasInitializedSpawnRef.current = true;
+    if (!currentRoomId || !user || !currentRoom || currentRoom.hostId !== user.uid) return;
+    if (currentRoom.status !== 'playing') return;
+
+    const interval = setInterval(() => {
+      const allPlayers = [localPlayer, ...remotePlayers].filter(p => !!p);
+      const alivePlayers = allPlayers.filter(p => p.hp > 0);
       
-      // Assign spawn point based on index in player list or team
-      const players = [localPlayer, ...remotePlayers].sort((a, b) => a.id.localeCompare(b.id));
-      const myIndex = players.findIndex(p => p.id === localPlayer.id);
-      
-      let spawnIndex = myIndex % 4;
-      if (currentRoom.isTeamMode) {
-        // Teams spawn on opposing sides: Blue left (0, 3), Red right (1, 2)
-        const teamPlayers = players.filter(p => p.team === localPlayer.team);
-        const myTeamIndex = teamPlayers.findIndex(p => p.id === localPlayer.id);
-        
-        if (localPlayer.team === 'blue') {
-          spawnIndex = myTeamIndex === 0 ? 0 : 3;
-        } else {
-          spawnIndex = myTeamIndex === 0 ? 1 : 2;
+      let winner: string | null = null;
+      let isDraw = false;
+
+      // Check time out
+      const timeRemaining = (currentRoom.roundStartTime || 0) + ROUND_DURATION_MS - Date.now();
+      if (timeRemaining <= 0) {
+        isDraw = true;
+      } else {
+        if (currentRoom.isTeamMode) {
+          const redAlive = alivePlayers.some(p => p.team === 'red');
+          const blueAlive = alivePlayers.some(p => p.team === 'blue');
+          if (!redAlive && blueAlive) winner = 'blue';
+          if (redAlive && !blueAlive) winner = 'red';
+        } else if (alivePlayers.length <= 1) {
+          if (alivePlayers.length === 1) winner = alivePlayers[0].id;
+          else isDraw = true;
         }
       }
 
-      const spawn = SPAWN_POINTS[spawnIndex];
-      update(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`), {
-        x: spawn.x,
-        y: spawn.y,
-        lastUpdated: Date.now()
-      });
+      if (winner || isDraw) {
+        clearInterval(interval);
+        
+        const roomRef = ref(db, `rooms/${currentRoomId}`);
+        runTransaction(roomRef, (room) => {
+          if (!room) return room;
+          
+          if (!room.roundWins) room.roundWins = {};
+          if (!room.draws) room.draws = 0;
+
+          if (isDraw) {
+            room.draws += 1;
+            room.lastWinner = 'draw';
+          } else if (winner) {
+            const scoreKey = room.isTeamMode ? `team-${winner}` : winner;
+            room.roundWins[scoreKey] = (room.roundWins[scoreKey] || 0) + 1;
+            room.lastWinner = winner;
+          }
+
+          // Check Match Victory
+          let matchWinner: string | null = null;
+          if (room.draws >= DRAWS_TO_END) matchWinner = 'draw';
+          else {
+            Object.entries(room.roundWins).forEach(([key, wins]) => {
+              if (wins as number >= WINS_TO_VICTORY) {
+                matchWinner = key.replace('team-', '');
+              }
+            });
+          }
+
+          if (matchWinner) {
+            room.status = 'game-over';
+            room.matchWinner = matchWinner;
+          } else {
+            room.status = 'round-over';
+          }
+          
+          return room;
+        });
+
+        // Reset round after 3 seconds if game isn't over
+        if (!isDraw && !winner) return; // safety
+        setTimeout(() => {
+          const resetRef = ref(db, `rooms/${currentRoomId}`);
+          runTransaction(resetRef, (room) => {
+            if (!room || room.status === 'game-over') return room;
+            
+            room.status = 'playing';
+            room.startTime = Date.now() + 3000;
+            room.roundStartTime = Date.now() + 3000;
+            
+            // Reset player states
+            if (room.players) {
+              Object.keys(room.players).forEach(id => {
+                room.players[id].hp = PLAYER_MAX_HP;
+                room.players[id].ammo = PLAYER_MAX_AMMO;
+                room.players[id].isReloading = false;
+              });
+            }
+            return room;
+          });
+        }, 3000);
+      }
+    }, 100);
+
+    return () => clearInterval(interval);
+  }, [currentRoom?.status, currentRoomId, user?.uid, localPlayer, remotePlayers, db, currentRoom?.roundStartTime, currentRoom?.hostId]);
+
+  // Handle spawn positioning on match start or round start
+  useEffect(() => {
+    if (currentRoom?.status === 'playing' && localPlayer && currentRoom.startTime) {
+      const remaining = currentRoom.startTime - Date.now();
+      // If we're in the "3 2 1" countdown phase, position players at spawns
+      if (remaining > 0 && remaining < 3500) {
+        const players = [localPlayer, ...remotePlayers].sort((a, b) => a.id.localeCompare(b.id));
+        const myIndex = players.findIndex(p => p.id === localPlayer.id);
+        
+        let spawnIndex = myIndex % 4;
+        if (currentRoom.isTeamMode) {
+          const teamPlayers = players.filter(p => p.team === localPlayer.team);
+          const myTeamIndex = teamPlayers.findIndex(p => p.id === localPlayer.id);
+          if (localPlayer.team === 'blue') {
+            spawnIndex = myTeamIndex === 0 ? 0 : 3;
+          } else {
+            spawnIndex = myTeamIndex === 0 ? 1 : 2;
+          }
+        }
+
+        const spawn = SPAWN_POINTS[spawnIndex];
+        update(ref(db, `rooms/${currentRoomId}/players/${localPlayer.id}`), {
+          x: spawn.x,
+          y: spawn.y,
+          hp: PLAYER_MAX_HP,
+          ammo: PLAYER_MAX_AMMO,
+          isReloading: false,
+          lastUpdated: Date.now()
+        });
+      }
     }
-  }, [currentRoom?.status, localPlayer?.id, currentRoomId, db]);
+  }, [currentRoom?.status, currentRoom?.startTime, localPlayer?.id, currentRoomId, db]);
 
   useEffect(() => {
     if (!currentRoomId || !user) return;
@@ -196,12 +298,20 @@ export const ArcaneArena: React.FC = () => {
         if (id === user.uid) {
           setLocalPlayer(prev => {
             if (!prev) return data;
+            // Map Glitch Fix: Enforce radius strictly in incoming updates
+            const dist = Math.sqrt(data.x * data.x + data.y * data.y);
+            if (dist >= ARENA_RADIUS_PX) {
+              const angle = Math.atan2(data.y, data.x);
+              data.x = Math.cos(angle) * (ARENA_RADIUS_PX - 5);
+              data.y = Math.sin(angle) * (ARENA_RADIUS_PX - 5);
+            }
+
             if (prev.hp !== data.hp || prev.team !== data.team) {
               if (data.hp < prev.hp) {
                 setShowDamageFlash(true);
                 setTimeout(() => setShowDamageFlash(false), 200);
               }
-              return { ...prev, hp: data.hp, team: data.team };
+              return { ...prev, hp: data.hp, team: data.team, x: data.x, y: data.y };
             }
             return { ...prev, x: data.x, y: data.y };
           });
@@ -219,6 +329,17 @@ export const ArcaneArena: React.FC = () => {
   const updateLocalPlayer = useCallback((updateData: Partial<PlayerState>) => {
     setLocalPlayer(prev => {
       if (!prev) return null;
+      
+      // Map Glitch Fix: Enforce boundary in local state update
+      if (updateData.x !== undefined && updateData.y !== undefined) {
+        const dist = Math.sqrt(updateData.x * updateData.x + updateData.y * updateData.y);
+        if (dist >= ARENA_RADIUS_PX) {
+          const angle = Math.atan2(updateData.y, updateData.x);
+          updateData.x = Math.cos(angle) * (ARENA_RADIUS_PX - 5);
+          updateData.y = Math.sin(angle) * (ARENA_RADIUS_PX - 5);
+        }
+      }
+
       const newState = { ...prev, ...updateData, lastUpdated: Date.now() };
       
       if (updateData.isReloading === true && !prev.isReloading) {
@@ -291,8 +412,17 @@ export const ArcaneArena: React.FC = () => {
     if (!currentRoomId) return;
     update(ref(db, `rooms/${currentRoomId}`), { 
       status: 'playing',
-      startTime: Date.now() + 3000 // Countdown starts now, Match starts in 3s
+      startTime: Date.now() + 3000,
+      roundStartTime: Date.now() + 3000,
+      roundWins: {},
+      draws: 0,
+      matchWinner: null
     });
+  }, [currentRoomId, db]);
+
+  const handleResetToLobby = useCallback(() => {
+    if (!currentRoomId) return;
+    update(ref(db, `rooms/${currentRoomId}`), { status: 'waiting' });
   }, [currentRoomId, db]);
 
   const handleSwitchTeam = useCallback((team: 'red' | 'blue') => {
@@ -326,7 +456,6 @@ export const ArcaneArena: React.FC = () => {
     return <Lobby onJoin={handleJoinGame} />;
   }
 
-  // Pre-Game Lobby State
   if (currentRoom?.status === 'waiting') {
     return (
       <PreGameLobby 
@@ -367,6 +496,10 @@ export const ArcaneArena: React.FC = () => {
         onEnemyHit={handleEnemyHit}
         isTeamMode={currentRoom?.isTeamMode}
         matchStartTime={currentRoom?.startTime}
+        roomStatus={currentRoom?.status}
+        lastWinner={currentRoom?.lastWinner}
+        matchWinner={currentRoom?.matchWinner}
+        onResetToLobby={handleResetToLobby}
       />
       
       <HUD 
@@ -377,6 +510,10 @@ export const ArcaneArena: React.FC = () => {
         showEscMenu={showEscMenu}
         onLeave={handleLeaveGame}
         isTeamMode={currentRoom?.isTeamMode}
+        roundStartTime={currentRoom?.roundStartTime}
+        roomStatus={currentRoom?.status}
+        roundWins={currentRoom?.roundWins}
+        draws={currentRoom?.draws}
       />
     </div>
   );

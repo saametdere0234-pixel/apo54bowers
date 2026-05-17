@@ -19,6 +19,7 @@ import {
 } from '@/lib/game-types';
 import { useDatabase } from '@/firebase';
 import { ref, onChildAdded, onChildRemoved } from 'firebase/database';
+import { Button } from '@/components/ui/button';
 
 interface DamageIndicator {
   id: string;
@@ -49,6 +50,10 @@ interface ArenaCanvasProps {
   onEnemyHit: (id: string, damage: number, projectileId: string, x: number, y: number) => void;
   isTeamMode?: boolean;
   matchStartTime?: number;
+  roomStatus?: string;
+  lastWinner?: string;
+  matchWinner?: string;
+  onResetToLobby: () => void;
 }
 
 export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({ 
@@ -61,7 +66,11 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   onShoot,
   onEnemyHit,
   isTeamMode,
-  matchStartTime
+  matchStartTime,
+  roomStatus,
+  lastWinner,
+  matchWinner,
+  onResetToLobby
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -85,6 +94,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const aimAngleRef = useRef(0);
   const isMenuOpenRef = useRef(isMenuOpen);
   const matchStartTimeRef = useRef(matchStartTime);
+  const roomStatusRef = useRef(roomStatus);
 
   useEffect(() => {
     playerRef.current = localPlayer;
@@ -113,6 +123,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   useEffect(() => {
     matchStartTimeRef.current = matchStartTime;
   }, [matchStartTime]);
+
+  useEffect(() => {
+    roomStatusRef.current = roomStatus;
+  }, [roomStatus]);
 
   useEffect(() => {
     if (!roomId) return;
@@ -190,6 +204,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
   const isLocked = useCallback(() => {
     if (isMenuOpenRef.current) return true;
+    if (roomStatusRef.current !== 'playing') return true;
     if (matchStartTimeRef.current && Date.now() < matchStartTimeRef.current) return true;
     return false;
   }, []);
@@ -290,6 +305,8 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const deltaTime = (timestamp - lastTimestamp) / 1000;
       lastTimestamp = timestamp;
 
+      const player = playerRef.current;
+
       // Handle Death Effects for all players
       const allPlayers = [playerRef.current, ...remotePlayersRef.current];
       allPlayers.forEach(p => {
@@ -307,7 +324,6 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         return;
       }
 
-      const player = playerRef.current;
       const targetDash = targetDashRef.current;
 
       // Only move if not in countdown or menu
@@ -324,14 +340,18 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
             const dashAngle = Math.atan2(dy, dx);
             const moveDist = DASH_SPEED * deltaTime;
             const ratio = moveDist / dist;
-            const newX = player.x + dx * Math.min(ratio, 1);
-            const newY = player.y + dy * Math.min(ratio, 1);
+            let newX = player.x + dx * Math.min(ratio, 1);
+            let newY = player.y + dy * Math.min(ratio, 1);
             
-            if (Math.sqrt(newX * newX + newY * newY) < ARENA_RADIUS_PX) {
-               onPlayerUpdate({ x: newX, y: newY, angle: dashAngle });
-            } else {
-               setTargetDashPos(null);
+            // Map Glitch Fix: Bound position strictly
+            const d = Math.sqrt(newX * newX + newY * newY);
+            if (d >= ARENA_RADIUS_PX) {
+              const a = Math.atan2(newY, newX);
+              newX = Math.cos(a) * (ARENA_RADIUS_PX - 5);
+              newY = Math.sin(a) * (ARENA_RADIUS_PX - 5);
+              setTargetDashPos(null);
             }
+            onPlayerUpdate({ x: newX, y: newY, angle: dashAngle });
           }
         }
       }
@@ -525,8 +545,47 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
       ctx.restore();
 
+      // Match Overlays
+      if (roomStatusRef.current === 'round-over' || roomStatusRef.current === 'game-over') {
+         ctx.save();
+         ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+         ctx.fillRect(0, 0, canvas.width, canvas.height);
+         
+         const isMatch = roomStatusRef.current === 'game-over';
+         let title = isMatch ? 'MATCH FINISHED' : 'ROUND OVER';
+         let subtitle = '';
+         let subColor = '#FFFFFF';
+
+         if (lastWinner === 'draw') {
+           subtitle = 'ITS A DRAW!';
+         } else if (lastWinner) {
+           const winnerP = allPlayers.find(p => p.id === lastWinner || p.team === lastWinner);
+           subtitle = isTeamMode 
+            ? `${lastWinner.toUpperCase()} TEAM WINS!`
+            : `${winnerP?.nickname.toUpperCase() || 'PLAYER'} WINS!`;
+           subColor = winnerP?.color || (lastWinner === 'red' ? '#FF5252' : '#64B5F6');
+         }
+
+         if (isMatch && matchWinner) {
+            subtitle = matchWinner === 'draw' ? 'MATCH DRAWN!' : `${matchWinner.toUpperCase()} VICTORIOUS!`;
+         }
+
+         ctx.font = 'black 80px Space Grotesk';
+         ctx.textAlign = 'center';
+         ctx.fillStyle = '#FFFFFF';
+         ctx.fillText(title, canvas.width / 2, canvas.height / 2 - 40);
+
+         ctx.font = 'black 120px Space Grotesk';
+         ctx.fillStyle = subColor;
+         ctx.strokeStyle = '#000000';
+         ctx.lineWidth = 10;
+         ctx.strokeText(subtitle, canvas.width / 2, canvas.height / 2 + 80);
+         ctx.fillText(subtitle, canvas.width / 2, canvas.height / 2 + 80);
+         ctx.restore();
+      }
+
       // Match Countdown Overlay
-      if (matchStartTimeRef.current) {
+      if (matchStartTimeRef.current && roomStatusRef.current === 'playing') {
         const remaining = matchStartTimeRef.current - Date.now();
         if (remaining > -1000) { // Keep "GO" for 1s
           ctx.save();
@@ -543,12 +602,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
             color = '#4CAF50';
           }
 
-          ctx.font = 'black 160px Space Grotesk';
+          ctx.font = 'black 240px Space Grotesk';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           ctx.fillStyle = color;
           ctx.strokeStyle = '#000000';
-          ctx.lineWidth = 12;
+          ctx.lineWidth = 18;
           ctx.strokeText(text, canvas.width / 2, canvas.height / 2);
           ctx.fillText(text, canvas.width / 2, canvas.height / 2);
           ctx.restore();
@@ -649,6 +708,17 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ref={canvasRef}
         className="block w-full h-full"
       />
+
+      {roomStatus === 'game-over' && (
+        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 translate-y-32 flex flex-col items-center gap-4 pointer-events-auto">
+          <Button 
+            onClick={onResetToLobby}
+            className="h-16 px-10 text-2xl font-black cartoon-border cartoon-shadow bg-primary text-black hover:scale-105 transition-transform uppercase italic"
+          >
+            Return to Lobby
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
