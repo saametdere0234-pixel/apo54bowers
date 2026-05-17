@@ -1,3 +1,4 @@
+
 "use client";
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
@@ -15,6 +16,8 @@ import {
   RELOAD_TIME_MS,
   PLAYER_COLLISION_RADIUS
 } from '@/lib/game-types';
+import { useDatabase } from '@/firebase';
+import { ref, onChildAdded, onChildRemoved } from 'firebase/database';
 
 interface DamageIndicator {
   id: string;
@@ -25,20 +28,25 @@ interface DamageIndicator {
 }
 
 interface ArenaCanvasProps {
+  roomId: string;
   localPlayer: PlayerState;
   remotePlayers: PlayerState[];
   onPlayerUpdate: (update: Partial<PlayerState>) => void;
-  onEnemyHit: (id: string, damage: number) => void;
+  onShoot: (projectile: Omit<Projectile, 'id' | 'distanceTraveled' | 'active'>) => void;
+  onEnemyHit: (id: string, damage: number, projectileId: string) => void;
 }
 
 export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({ 
+  roomId,
   localPlayer, 
   remotePlayers, 
   onPlayerUpdate,
+  onShoot,
   onEnemyHit
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const db = useDatabase();
   
   const projectilesRef = useRef<Projectile[]>([]);
   const indicatorsRef = useRef<DamageIndicator[]>([]);
@@ -74,6 +82,34 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   useEffect(() => {
     aimAngleRef.current = aimAngle;
   }, [aimAngle]);
+
+  // Sync Projectiles from Server
+  useEffect(() => {
+    if (!roomId) return;
+    const roomProjRef = ref(db, `rooms/${roomId}/projectiles`);
+    
+    const unsubAdded = onChildAdded(roomProjRef, (snapshot) => {
+      const p = snapshot.val() as Projectile;
+      // If we don't already have this projectile
+      if (!projectilesRef.current.find(existing => existing.id === p.id)) {
+        projectilesRef.current.push({
+          ...p,
+          active: true,
+          distanceTraveled: 0 // Reset distance for visual simulation
+        });
+      }
+    });
+
+    const unsubRemoved = onChildRemoved(roomProjRef, (snapshot) => {
+      const pId = snapshot.key;
+      projectilesRef.current = projectilesRef.current.filter(p => p.id !== pId);
+    });
+
+    return () => {
+      unsubAdded();
+      unsubRemoved();
+    };
+  }, [roomId, db]);
 
   const screenToWorld = useCallback((screenX: number, screenY: number) => {
     if (!containerRef.current || !canvasRef.current) return { x: 0, y: 0 };
@@ -127,18 +163,17 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const now = Date.now();
     const angle = aimAngleRef.current;
 
-    const newProjectile: Projectile = {
-      id: Math.random().toString(36).substr(2, 9),
+    // Send projectile to server
+    onShoot({
       ownerId: player.id,
       x: player.x,
       y: player.y,
       vx: Math.cos(angle) * PROJECTILE_SPEED,
       vy: Math.sin(angle) * PROJECTILE_SPEED,
-      distanceTraveled: 0,
-      active: true
-    };
+      startTime: now,
+      color: player.color || '#FFEB3B'
+    });
 
-    projectilesRef.current.push(newProjectile);
     setLastShotTime(now);
     const newAmmo = player.ammo - 1;
     onPlayerUpdate({ ammo: newAmmo, angle });
@@ -149,7 +184,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     }
 
     setIsAiming(false);
-  }, [onPlayerUpdate]);
+  }, [onShoot, onPlayerUpdate]);
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
     const worldPos = screenToWorld(e.clientX, e.clientY);
@@ -240,29 +275,41 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
           return { ...p, active: false };
         }
 
-        let isHit = false;
-        remotePlayersRef.current.forEach(rp => {
-          if (isHit || rp.hp <= 0) return;
-          const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
-          if (distToEnemy < PLAYER_COLLISION_RADIUS) {
-            isHit = true;
-            const distToShooter = Math.sqrt(Math.pow(player.x - rp.x, 2) + Math.pow(player.y - rp.y, 2));
-            const damage = distToShooter <= DASH_RADIUS_PX ? 2 : 1;
-            
-            // Add damage indicator
-            indicatorsRef.current.push({
-              id: Math.random().toString(36).substr(2, 9),
-              x: rp.x,
-              y: rp.y - 30,
-              value: damage,
-              life: 1
-            });
+        // Only the shooter detects the hit to avoid multiple damage reports
+        if (p.ownerId === player.id) {
+          let isHit = false;
+          remotePlayersRef.current.forEach(rp => {
+            if (isHit || rp.hp <= 0) return;
+            const distToEnemy = Math.sqrt(Math.pow(nextX - rp.x, 2) + Math.pow(nextY - rp.y, 2));
+            if (distToEnemy < PLAYER_COLLISION_RADIUS) {
+              isHit = true;
+              const distToShooter = Math.sqrt(Math.pow(player.x - rp.x, 2) + Math.pow(player.y - rp.y, 2));
+              const damage = distToShooter <= DASH_RADIUS_PX ? 2 : 1;
+              
+              // Add damage indicator locally
+              indicatorsRef.current.push({
+                id: Math.random().toString(36).substr(2, 9),
+                x: rp.x,
+                y: rp.y - 30,
+                value: damage,
+                life: 1
+              });
 
-            onEnemyHit(rp.id, damage);
+              onEnemyHit(rp.id, damage, p.id);
+            }
+          });
+
+          if (isHit) return { ...p, active: false };
+        } else {
+          // Check if it hit the local player
+          const distToSelf = Math.sqrt(Math.pow(nextX - player.x, 2) + Math.pow(nextY - player.y, 2));
+          if (distToSelf < PLAYER_COLLISION_RADIUS && player.hp > 0) {
+            // We let the shooter's client handle the HP update, 
+            // but we can add a visual indicator or sound here if we wanted.
+            return { ...p, active: false };
           }
-        });
+        }
 
-        if (isHit) return { ...p, active: false };
         return { ...p, x: nextX, y: nextY, distanceTraveled: newDist };
       }).filter(p => p.active);
 
@@ -348,7 +395,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         ctx.translate(p.x, p.y);
         ctx.beginPath();
         ctx.arc(0, 0, 8, 0, Math.PI * 2);
-        ctx.fillStyle = '#FFEB3B';
+        ctx.fillStyle = p.color; // Match the shooter's color
         ctx.fill();
         ctx.strokeStyle = '#000000';
         ctx.lineWidth = 2;
@@ -362,7 +409,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
         }
       });
 
-      drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color);
+      if (player.hp > 0) {
+        drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, player.hp, player.color);
+      } else {
+        // Draw Ghost
+        ctx.globalAlpha = 0.3;
+        drawPlayer(ctx, player.x, player.y, player.nickname, true, player.angle, 0, player.color);
+        ctx.globalAlpha = 1.0;
+      }
 
       // Damage Indicators
       indicatorsRef.current.forEach(ind => {
@@ -432,7 +486,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.roundRect(x - hpBarW / 2 - 2, y - radius - 25 - 2, hpBarW + 4, hpBarH + 4, 4);
       ctx.fill();
       
-      ctx.fillStyle = '#4CAF50';
+      ctx.fillStyle = hp > 2 ? '#4CAF50' : '#F44336';
       const hpRatio = Math.max(0, hp / PLAYER_MAX_HP);
       ctx.beginPath();
       ctx.roundRect(x - hpBarW / 2, y - radius - 25, hpBarW * hpRatio, hpBarH, 2);
@@ -447,7 +501,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
 
     animationFrameId = requestAnimationFrame(update);
     return () => cancelAnimationFrame(animationFrameId);
-  }, [reloadStartTime, onPlayerUpdate, onEnemyHit]);
+  }, [reloadStartTime, onPlayerUpdate, onEnemyHit, onShoot]);
 
   return (
     <div 

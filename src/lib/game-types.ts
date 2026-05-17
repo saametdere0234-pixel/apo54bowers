@@ -27,6 +27,8 @@ export interface Projectile {
   y: number;
   vx: number;
   vy: number;
+  startTime: number; // For synchronization
+  color: string; // Fired arrows match the player's color
   distanceTraveled: number;
   active: boolean;
 }

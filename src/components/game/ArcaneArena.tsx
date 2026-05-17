@@ -10,7 +10,8 @@ import {
   PLAYER_MAX_HP, 
   PLAYER_MAX_AMMO,
   RELOAD_TIME_MS,
-  RoomData
+  RoomData,
+  Projectile
 } from '@/lib/game-types';
 import { cn } from '@/lib/utils';
 import { useDatabase, useAuth, useUser } from '@/firebase';
@@ -22,7 +23,8 @@ import {
   runTransaction, 
   increment as rtdbIncrement,
   onDisconnect,
-  set
+  set,
+  push
 } from 'firebase/database';
 import { signInAnonymously } from 'firebase/auth';
 
@@ -155,19 +157,37 @@ export const ArcaneArena: React.FC = () => {
             });
           }
           updateTimeoutRef.current = null;
-        }, 33); // Higher tick rate for RTDB (30fps sync)
+        }, 33);
       }
 
       return newState;
     });
   }, [currentRoomId, db]);
 
-  const handleEnemyHit = useCallback((enemyId: string, damage: number) => {
+  const handleShoot = useCallback((projectile: Omit<Projectile, 'id' | 'distanceTraveled' | 'active'>) => {
     if (!currentRoomId) return;
-    const enemyHpRef = ref(db, `rooms/${currentRoomId}/players/${enemyId}/hp`);
-    update(ref(db, `rooms/${currentRoomId}/players/${enemyId}`), {
+    const projectilesRef = ref(db, `rooms/${currentRoomId}/projectiles`);
+    const newProjRef = push(projectilesRef);
+    set(newProjRef, {
+      ...projectile,
+      id: newProjRef.key,
+      distanceTraveled: 0,
+      active: true
+    });
+  }, [currentRoomId, db]);
+
+  const handleEnemyHit = useCallback((enemyId: string, damage: number, projectileId: string) => {
+    if (!currentRoomId) return;
+    
+    // Atomically decrement health and remove projectile
+    const enemyRef = ref(db, `rooms/${currentRoomId}/players/${enemyId}`);
+    const projRef = ref(db, `rooms/${currentRoomId}/projectiles/${projectileId}`);
+    
+    update(enemyRef, {
       hp: rtdbIncrement(-damage)
     });
+    
+    remove(projRef);
 
     setShowHitFlash(true);
     setTimeout(() => setShowHitFlash(false), 150);
@@ -209,9 +229,11 @@ export const ArcaneArena: React.FC = () => {
       )} />
       
       <ArenaCanvas 
+        roomId={currentRoomId!}
         localPlayer={localPlayer} 
         remotePlayers={remotePlayers} 
         onPlayerUpdate={updateLocalPlayer} 
+        onShoot={handleShoot}
         onEnemyHit={handleEnemyHit}
       />
       
