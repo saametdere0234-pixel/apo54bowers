@@ -68,7 +68,7 @@ export const ArcaneArena: React.FC = () => {
           const redCount = Object.values(players).filter((p: any) => p.team === 'red').length;
           const blueCount = Object.values(players).filter((p: any) => p.team === 'blue').length;
           
-          // Fill empty slots logic: prioritize the team with fewer players
+          // Balancing logic: fill the team with fewer players first
           if (blueCount <= redCount) {
             assignedTeam = 'blue';
           } else {
@@ -87,7 +87,7 @@ export const ArcaneArena: React.FC = () => {
           lastUpdated: Date.now(),
           angle: 0,
           color,
-          team: assignedTeam
+          ...(assignedTeam ? { team: assignedTeam } : {}) // Only add team if assigned
         };
 
         currentRoom.playerCount = (currentRoom.playerCount || 0) + 1;
@@ -107,7 +107,6 @@ export const ArcaneArena: React.FC = () => {
 
       // Cleanup on disconnect
       onDisconnect(playerRef).remove();
-      // Use a transaction on disconnect to handle room closure if last player
       onDisconnect(roomRef).update({ playerCount: rtdbIncrement(-1) });
 
       setCurrentRoomId(room.id);
