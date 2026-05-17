@@ -2,7 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
-import { Heart, Zap, Loader2, Skull, Timer, Trophy } from 'lucide-react';
+import { Heart, Zap, Loader2, Skull, Timer, Trophy, Crown } from 'lucide-react';
 import { 
   PlayerState, 
   PLAYER_MAX_HP, 
@@ -33,6 +33,7 @@ interface HUDProps {
   matchWinner?: string;
   isHost?: boolean;
   onResetToLobby: () => void;
+  hostId?: string;
 }
 
 export const HUD: React.FC<HUDProps> = ({ 
@@ -52,7 +53,8 @@ export const HUD: React.FC<HUDProps> = ({
   lastWinner,
   matchWinner,
   isHost,
-  onResetToLobby
+  onResetToLobby,
+  hostId
 }) => {
   const allPlayers = [player, ...remotePlayers];
   const isDead = player.hp <= 0;
@@ -280,9 +282,10 @@ export const HUD: React.FC<HUDProps> = ({
           <div className="hud-bubble p-5 flex flex-col gap-2 w-72 pointer-events-auto cartoon-shadow">
             <div className="flex items-center justify-between">
               <span 
-                className="text-2xl font-black tracking-tight uppercase"
+                className="text-2xl font-black tracking-tight uppercase flex items-center gap-2"
                 style={{ color: player.color }}
               >
+                {player.id === hostId && <Crown className="w-5 h-5 fill-primary text-black" />}
                 {player.nickname}
               </span>
               {isTeamMode && (
@@ -380,17 +383,19 @@ export const HUD: React.FC<HUDProps> = ({
                 {allPlayers.map((p) => {
                   const pIsDead = p.hp <= 0;
                   const playerWins = getWins(p.id);
+                  const isRoomHost = p.id === hostId;
                   return (
                     <div key={p.id} className="space-y-1.5">
                       <div className="flex justify-between items-center">
                         <div className="flex flex-col">
                           <span 
                             className={cn(
-                              "text-xs font-black uppercase tracking-wide",
+                              "text-xs font-black uppercase tracking-wide flex items-center gap-1",
                               pIsDead && "line-through opacity-40 decoration-4 decoration-destructive"
                             )}
                             style={{ color: !pIsDead ? p.color : undefined }}
                           >
+                            {isRoomHost && <Crown className="w-3 h-3 fill-primary text-black" />}
                             {p.nickname} {p.id === player.id && "⭐"}
                           </span>
                           <div className="flex gap-1 mt-1">
@@ -455,10 +460,14 @@ export const HUD: React.FC<HUDProps> = ({
                     <div className="space-y-3">
                       {redTeam.map((p) => {
                         const pIsDead = p.hp <= 0;
+                        const isRoomHost = p.id === hostId;
                         return (
                           <div key={p.id} className="space-y-1">
                             <div className="flex justify-between items-center">
-                              <span className={cn("text-[11px] font-black uppercase", pIsDead && "opacity-40")}>{p.nickname}</span>
+                              <span className={cn("text-[11px] font-black uppercase flex items-center gap-1", pIsDead && "opacity-40")}>
+                                {isRoomHost && <Crown className="w-2.5 h-2.5 fill-primary text-black" />}
+                                {p.nickname}
+                              </span>
                               <span className={cn("text-[10px] font-black", pIsDead ? "text-destructive" : "text-black")}>
                                 {pIsDead ? "DEAD" : `${p.hp} HP`}
                               </span>
@@ -480,10 +489,14 @@ export const HUD: React.FC<HUDProps> = ({
                     <div className="space-y-3">
                       {blueTeam.map((p) => {
                         const pIsDead = p.hp <= 0;
+                        const isRoomHost = p.id === hostId;
                         return (
                           <div key={p.id} className="space-y-1">
                             <div className="flex justify-between items-center">
-                              <span className={cn("text-[11px] font-black uppercase", pIsDead && "opacity-40")}>{p.nickname}</span>
+                              <span className={cn("text-[11px] font-black uppercase flex items-center gap-1", pIsDead && "opacity-40")}>
+                                {isRoomHost && <Crown className="w-2.5 h-2.5 fill-primary text-black" />}
+                                {p.nickname}
+                              </span>
                               <span className={cn("text-[10px] font-black", pIsDead ? "text-destructive" : "text-black")}>
                                 {pIsDead ? "DEAD" : `${p.hp} HP`}
                               </span>

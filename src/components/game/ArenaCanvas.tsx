@@ -58,6 +58,7 @@ interface ArenaCanvasProps {
   isTeamMode?: boolean;
   matchStartTime?: number;
   roomStatus?: string;
+  hostId?: string;
 }
 
 const lerp = (start: number, end: number, t: number) => start + (end - start) * t;
@@ -80,6 +81,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   isTeamMode,
   matchStartTime,
   roomStatus,
+  hostId
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -112,6 +114,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   const isMenuOpenRef = useRef(isMenuOpen);
   const matchStartTimeRef = useRef(matchStartTime);
   const roomStatusRef = useRef(roomStatus);
+  const hostIdRef = useRef(hostId);
 
   useEffect(() => {
     playerStateRef.current = localPlayer;
@@ -157,6 +160,10 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
   useEffect(() => {
     roomStatusRef.current = roomStatus;
   }, [roomStatus]);
+
+  useEffect(() => {
+    hostIdRef.current = hostId;
+  }, [hostId]);
 
   useEffect(() => {
     if (!roomId) return;
@@ -475,6 +482,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       const localP = renderLocalPlayerRef.current;
       const localState = playerStateRef.current;
       const remotes = remotePlayersStateRef.current;
+      const currentHostId = hostIdRef.current;
 
       if (containerRef.current) {
         const rect = containerRef.current.getBoundingClientRect();
@@ -566,12 +574,12 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       remotes.forEach(p => {
         const interp = interpolatedRemotesRef.current[p.id];
         if (p.hp > 0 && interp) {
-          drawPlayer(ctx, interp.x, interp.y, p.nickname, false, interp.angle, p.hp, p.color, p.team);
+          drawPlayer(ctx, interp.x, interp.y, p.nickname, false, interp.angle, p.hp, p.color, p.team, p.id === currentHostId);
         }
       });
 
       if (localState.hp > 0) {
-        drawPlayer(ctx, localP.x, localP.y, localState.nickname, true, localP.angle, localState.hp, localState.color, localState.team);
+        drawPlayer(ctx, localP.x, localP.y, localState.nickname, true, localP.angle, localState.hp, localState.color, localState.team, localState.id === currentHostId);
       }
 
       indicatorsRef.current.forEach(ind => {
@@ -589,7 +597,7 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.restore();
     };
 
-    const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number, color?: string, team?: 'red' | 'blue') => {
+    const drawPlayer = (ctx: CanvasRenderingContext2D, x: number, y: number, name: string, isLocal: boolean, angle: number, hp: number, color?: string, team?: 'red' | 'blue', isHost?: boolean) => {
       const radius = 22;
       const primaryColor = color || (isLocal ? '#FFEB3B' : '#FF0000');
       
@@ -664,7 +672,9 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
       ctx.font = 'bold 12px Space Grotesk';
       ctx.fillStyle = '#000000';
       ctx.textAlign = 'center';
-      ctx.fillText(name, x, y - radius - 35);
+      
+      const displayName = isHost ? `👑 ${name}` : name;
+      ctx.fillText(displayName, x, y - radius - 35);
     };
 
     animationFrameId = requestAnimationFrame(updateLoop);

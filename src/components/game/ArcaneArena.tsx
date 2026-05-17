@@ -90,6 +90,7 @@ export const ArcaneArena: React.FC = () => {
           ammo: PLAYER_MAX_AMMO,
           isReloading: false,
           lastUpdated: Date.now(),
+          joinedAt: Date.now(),
           angle: 0,
           color,
           ...(assignedTeam ? { team: assignedTeam } : {})
@@ -280,26 +281,24 @@ export const ArcaneArena: React.FC = () => {
         return;
       }
 
+      const playerList = Object.values(val) as PlayerState[];
       const playerIds = Object.keys(val);
       
-      // Auto host migration
-      if (playerIds.length === 1 && currentRoom) {
-        const lonePlayerId = playerIds[0];
-        const roomRef = ref(db, `rooms/${currentRoomId}`);
-        const updates: any = {};
-        let needsUpdate = false;
+      // Robust host migration
+      if (currentRoom && !playerIds.includes(currentRoom.hostId)) {
+        // Find the player who joined earliest among those still in the room
+        const sortedByJoin = [...playerList].sort((a, b) => (a.joinedAt || 0) - (b.joinedAt || 0));
+        const newHost = sortedByJoin[0];
         
-        if (currentRoom.hostId !== lonePlayerId) {
-          updates.hostId = lonePlayerId;
-          needsUpdate = true;
-        }
-        
-        if (currentRoom.status !== 'waiting' && currentRoom.status !== 'game-over' && currentRoom.status !== 'round-over') {
-          updates.status = 'waiting';
-          needsUpdate = true;
-        }
-        
-        if (needsUpdate) {
+        if (newHost) {
+          const roomRef = ref(db, `rooms/${currentRoomId}`);
+          const updates: any = { hostId: newHost.id };
+          
+          // If match is in progress and only 1 player remains, reset to lobby
+          if (playerList.length === 1 && currentRoom.status !== 'waiting' && currentRoom.status !== 'game-over' && currentRoom.status !== 'round-over') {
+            updates.status = 'waiting';
+          }
+          
           update(roomRef, updates);
         }
       }
@@ -528,6 +527,7 @@ export const ArcaneArena: React.FC = () => {
         isTeamMode={currentRoom?.isTeamMode}
         matchStartTime={currentRoom?.startTime}
         roomStatus={currentRoom?.status}
+        hostId={currentRoom?.hostId}
       />
       
       <HUD 
@@ -548,6 +548,7 @@ export const ArcaneArena: React.FC = () => {
         matchWinner={currentRoom?.matchWinner}
         isHost={currentRoom?.hostId === user?.uid}
         onResetToLobby={handleResetToLobby}
+        hostId={currentRoom?.hostId}
       />
     </div>
   );

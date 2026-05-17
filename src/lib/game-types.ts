@@ -8,6 +8,7 @@ export interface PlayerState {
   ammo: number;
   isReloading: boolean;
   lastUpdated: number;
+  joinedAt: number; // For host migration seniority
   angle: number; // View angle in radians
   color?: string; // Hex color for the player
   team?: 'red' | 'blue';
