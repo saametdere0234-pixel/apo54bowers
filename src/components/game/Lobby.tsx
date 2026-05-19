@@ -48,7 +48,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
       if (savedName) {
         setNickname(savedName);
         if (savedColor) setSelectedColor(savedColor);
-        setStep('rooms');
+        // Removed setStep('rooms') to force the profile setup on initialization
       }
     }
   }, []);

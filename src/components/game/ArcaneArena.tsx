@@ -523,7 +523,7 @@ export const ArcaneArena: React.FC = () => {
   }
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-background">
+    <div className="relative w-screen h-screen overflow-y-auto bg-background">
       <div className={cn(
         "fixed inset-0 pointer-events-none z-50 transition-opacity duration-150 shadow-[inset_0_0_100px_rgba(239,68,68,0.5)]",
         showHitFlash ? "opacity-100" : "opacity-0"
