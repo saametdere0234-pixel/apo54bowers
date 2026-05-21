@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
@@ -270,14 +269,14 @@ export const ArenaCanvas: React.FC<ArenaCanvasProps> = ({
     const player = playerStateRef.current;
     if (player.ammo <= 0 || player.isReloading) return;
     
-    if (Date.now() - lastShotTime < SHOT_COOLDOWN_MS) return;
+    // Removed SHOT_COOLDOWN_MS check to allow unlimited CPS
 
     setIsAiming(true);
     const worldPos = screenToWorld(e.clientX, e.clientY);
     const angle = Math.atan2(worldPos.y - renderLocalPlayerRef.current.y, worldPos.x - renderLocalPlayerRef.current.x);
     setAimAngle(angle);
     onPlayerUpdate({ angle });
-  }, [lastShotTime, screenToWorld, onPlayerUpdate, isLocked]);
+  }, [screenToWorld, onPlayerUpdate, isLocked]);
 
   const handleMouseUp = useCallback((e: React.MouseEvent) => {
     if (isLocked() || e.button !== 0 || !isAimingRef.current) {

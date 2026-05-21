@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect } from 'react';
@@ -16,6 +15,7 @@ import { RoomData } from '@/lib/game-types';
 
 interface LobbyProps {
   onJoin: (room: RoomData, nickname: string, color: string) => void;
+  initialStep?: 'profile' | 'rooms';
 }
 
 const COLORS = [
@@ -28,7 +28,7 @@ const COLORS = [
   { name: 'gray', hex: '#808080' },
 ];
 
-export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
+export const Lobby: React.FC<LobbyProps> = ({ onJoin, initialStep = 'profile' }) => {
   const db = useDatabase();
   const { user } = useUser();
   const [nickname, setNickname] = useState('');
@@ -48,17 +48,18 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
       if (savedName) {
         setNickname(savedName);
         if (savedColor) setSelectedColor(savedColor);
-        // Removed setStep('rooms') to force the profile setup on initialization
       }
     }
-  }, []);
+    // Always start at profile on session initialization, but allow override for navigation
+    setStep(initialStep);
+  }, [initialStep]);
 
   useEffect(() => {
     if (rooms && rooms.length > 0) {
       const now = Date.now();
       rooms.forEach(room => {
         const age = now - (room.createdAt || 0);
-        if (room.id && age > 5000 && room.playerCount <= 0) {
+        if (room.id && age > 10000 && room.playerCount <= 0) {
           remove(ref(db, `rooms/${room.id}`));
         }
       });
@@ -102,7 +103,9 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
   };
 
   const handleJoinRoom = (room: RoomData) => {
-    if (room.status === 'waiting' && (room.playerCount || 0) < room.maxPlayers) {
+    const isFull = (room.playerCount || 0) >= room.maxPlayers;
+    const isPlaying = room.status !== 'waiting';
+    if (!isFull && !isPlaying) {
       onJoin(room, nickname, selectedColor);
     }
   };
@@ -119,7 +122,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
               <Gamepad2 className="w-12 h-12 text-white" />
             </div>
           </div>
-          <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">ARCANE ARENA</CardTitle>
+          <CardTitle className="text-5xl font-black tracking-tighter text-black uppercase italic">apo54 bow</CardTitle>
           <CardDescription className="text-muted-foreground mt-1 font-bold uppercase tracking-widest text-[10px]">
             {step === 'profile' ? "Setup your warrior" : "Join the arena"}
           </CardDescription>
@@ -212,7 +215,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                 ) : (
                   rooms.map((room) => {
                     const isFull = (room.playerCount || 0) >= room.maxPlayers;
-                    const isPlaying = room.status === 'playing';
+                    const isPlaying = room.status !== 'waiting';
                     const canJoin = !isFull && !isPlaying;
 
                     return (
@@ -228,7 +231,7 @@ export const Lobby: React.FC<LobbyProps> = ({ onJoin }) => {
                         <div className="text-left">
                           <div className="text-sm font-black uppercase text-black flex items-center gap-2">
                             {room.name}
-                            {isPlaying && <span className="bg-destructive text-white text-[7px] px-1 rounded animate-pulse">LIVE</span>}
+                            {isPlaying && <span className="bg-destructive text-white text-[7px] px-1 rounded animate-pulse uppercase">Playing</span>}
                           </div>
                           <div className="flex items-center gap-2">
                              <div className="text-[9px] font-bold text-muted-foreground uppercase flex items-center gap-1">

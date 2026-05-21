@@ -1,4 +1,3 @@
-
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -38,6 +37,7 @@ export const ArcaneArena: React.FC = () => {
   const auth = useAuth();
   const { user, loading: authLoading } = useUser();
   const [gameState, setGameState] = useState<'setup' | 'in-room'>('setup');
+  const [initialLobbyStep, setInitialLobbyStep] = useState<'profile' | 'rooms'>('profile');
   const [currentRoomId, setCurrentRoomId] = useState<string | null>(null);
   const [localPlayer, setLocalPlayer] = useState<PlayerState | null>(null);
   const [remotePlayers, setRemotePlayers] = useState<PlayerState[]>([]);
@@ -63,6 +63,14 @@ export const ArcaneArena: React.FC = () => {
   const handleJoinGame = async (room: RoomData, nickname: string, color: string) => {
     if (!user) return;
 
+    // Strict state rules: Block joining if match is active or room is full
+    const isPlaying = room.status === 'playing' || room.status === 'round-over' || room.status === 'game-over';
+    const isFull = (room.playerCount || 0) >= room.maxPlayers;
+    if (isPlaying || isFull) {
+      console.warn("Join blocked: Match in progress or room is full.");
+      return;
+    }
+
     const playerId = user.uid;
     const roomRef = ref(db, `rooms/${room.id}`);
     const playerRef = ref(db, `rooms/${room.id}/players/${playerId}`);
@@ -70,7 +78,7 @@ export const ArcaneArena: React.FC = () => {
     try {
       const result = await runTransaction(roomRef, (currentRoom) => {
         if (!currentRoom) return undefined; 
-        if (currentRoom.status === 'playing' || currentRoom.status === 'round-over' || currentRoom.status === 'game-over') return; 
+        if (currentRoom.status !== 'waiting') return; 
         if ((currentRoom.playerCount || 0) >= currentRoom.maxPlayers) return; 
         
         let assignedTeam: 'red' | 'blue' | undefined = undefined;
@@ -146,6 +154,7 @@ export const ArcaneArena: React.FC = () => {
     }
     
     setGameState('setup');
+    setInitialLobbyStep('rooms'); // Strictly redirect back to Room List
     setCurrentRoomId(null);
     setLocalPlayer(null);
     setRemotePlayers([]);
@@ -506,7 +515,7 @@ export const ArcaneArena: React.FC = () => {
   }, []);
 
   if (gameState === 'setup' || !localPlayer) {
-    return <Lobby onJoin={handleJoinGame} />;
+    return <Lobby onJoin={handleJoinGame} initialStep={initialLobbyStep} />;
   }
 
   if (localPlayer.status === 'lobby' || currentRoom?.status === 'waiting') {
